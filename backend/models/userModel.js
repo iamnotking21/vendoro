@@ -16,6 +16,70 @@ const addressSchema = new mongoose.Schema({
     isDefault: { type: Boolean, default: false },
 });
 
+// Saved UPI handle (VPA). Demo only — a VPA is a public payment ADDRESS, not a
+// secret/credential, so storing the handle is safe. Mirrors addressSchema:
+// embedded, capped in controller, exactly-one isDefault. Stricter live validation
+// (length cap, no consecutive dots) lives in upiController; the schema `match` is
+// a loose defense-in-depth backstop.
+const upiSchema = new mongoose.Schema({
+    vpa: {
+        type: String,
+        required: [true, 'UPI ID (VPA) is required'],
+        trim: true,
+        lowercase: true,
+        match: [/^[a-z0-9.\-_]{2,256}@[a-z]{2,64}$/i, 'Please enter a valid UPI ID (name@bank)'],
+    },
+    isDefault: { type: Boolean, default: false },
+});
+
+// Saved CARD — TOKEN-ONLY DISPLAY VAULT. Demo only.
+// SECURITY GUARDRAIL: this subdocument stores ONLY non-sensitive display tokens.
+// There is intentionally NO field for the full card number (PAN) and NO field for
+// CVV/CVC/PIN, and there must never be one. The full PAN/CVV are derived and
+// discarded CLIENT-SIDE; only the tokens below ever reach the server. The
+// cardController forbidden-key guard + pick() whitelist are the matching runtime
+// enforcement. Any PR adding a PAN/CVV field here must be rejected in review.
+const cardSchema = new mongoose.Schema({
+    // Last 4 digits ONLY. Constrained to exactly 4 digits so it is physically
+    // incapable of holding a full PAN. String (preserves leading zeros).
+    last4: {
+        type: String,
+        required: [true, 'Card last4 is required'],
+        trim: true,
+        match: [/^\d{4}$/, 'last4 must be exactly 4 digits'],
+    },
+    // Derived client-side from the IIN/BIN. Enum locks the allowed set.
+    brand: {
+        type: String,
+        required: [true, 'Card brand is required'],
+        lowercase: true,
+        trim: true,
+        enum: ['visa', 'mastercard', 'rupay', 'amex'],
+    },
+    expiryMonth: {
+        type: Number,
+        required: [true, 'Expiry month is required'],
+        min: 1,
+        max: 12,
+    },
+    // 4-digit year. The live "not in the past" / upper-bound rule is enforced in
+    // the controller against the CURRENT year at request time (a schema-static min
+    // would rot); this is just a loose sanity bound.
+    expiryYear: {
+        type: Number,
+        required: [true, 'Expiry year is required'],
+        min: 2000,
+        max: 2099,
+    },
+    holderName: {
+        type: String,
+        required: [true, 'Card holder name is required'],
+        trim: true,
+        maxlength: 100,
+    },
+    isDefault: { type: Boolean, default: false },
+}, { _id: true });
+
 const userSchema = new mongoose.Schema({
     name: {
         type: String,
@@ -50,6 +114,11 @@ const userSchema = new mongoose.Schema({
     },
     // Saved address book (capped in the controller). Exactly one isDefault.
     addresses: [addressSchema],
+    // Saved UPI handles — capped in the controller (MAX_UPI). Exactly one isDefault.
+    savedUpi: [upiSchema],
+    // Saved cards — TOKEN-ONLY display vault (capped in controller, one isDefault).
+    // NEVER stores PAN or CVV. See cardSchema guardrail + cardController guards.
+    savedCards: [cardSchema],
     // Account contact number. SEPARATE from addressSchema.phoneNo (Number,
     // per-shipping-address). Optional and intentionally NOT unique (existing docs
     // lack it; shared household numbers are legitimate). Indian 10-digit mobile.

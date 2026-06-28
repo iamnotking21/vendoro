@@ -97,6 +97,15 @@ const orderLimiter = makeLimiter({
     message: 'Too many order requests, please try again later.',
 });
 
+// Gift-card code redemption: a bearer-code endpoint. Codes carry ~100 bits so
+// brute force is infeasible, but this is the abuse/DoS backstop (security doc §4).
+const giftCardRedeemLimiter = makeLimiter({
+    windowMs: minutes(15),
+    max: int(process.env.RATE_LIMIT_GIFTCARD_MAX, 10),
+    prefix: 'rl:giftcard:',
+    message: 'Too many gift card attempts, please try again later.',
+});
+
 module.exports = {
     makeLimiter,
     globalLimiter,
@@ -107,4 +116,5 @@ module.exports = {
     refreshLimiter,
     paymentLimiter,
     orderLimiter,
+    giftCardRedeemLimiter,
 };
