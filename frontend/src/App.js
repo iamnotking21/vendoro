@@ -23,6 +23,9 @@ const Account = lazy(() => import('./components/User/Account'));
 const ManageAddress = lazy(() => import('./components/User/ManageAddress'));
 const MyCoupons = lazy(() => import('./components/User/MyCoupons'));
 const MyReviews = lazy(() => import('./components/User/MyReviews'));
+const GiftCards = lazy(() => import('./components/User/GiftCards'));
+const SavedUpi = lazy(() => import('./components/User/SavedUpi'));
+const SavedCards = lazy(() => import('./components/User/SavedCards'));
 const ProductDetails = lazy(() => import('./components/ProductDetails/ProductDetails'));
 const Products = lazy(() => import('./components/Products/Products'));
 const Cart = lazy(() => import('./components/Cart/Cart'));
@@ -45,6 +48,9 @@ const UpdateUser = lazy(() => import('./components/Admin/UpdateUser'));
 const ReviewsTable = lazy(() => import('./components/Admin/ReviewsTable'));
 const Wishlist = lazy(() => import('./components/Wishlist/Wishlist'));
 const NotFound = lazy(() => import('./components/NotFound'));
+const SellOnFlipkart = lazy(() => import('./components/Seller/SellOnFlipkart'));
+const CustomerCare = lazy(() => import('./components/Support/CustomerCare'));
+const Advertise = lazy(() => import('./components/Advertise/Advertise'));
 
 function App() {
 
@@ -176,6 +182,24 @@ function App() {
           </ProtectedRoute>
         } ></Route>
 
+        <Route path="/account/gift-cards" element={
+          <ProtectedRoute>
+            <GiftCards />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/upi" element={
+          <ProtectedRoute>
+            <SavedUpi />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/cards" element={
+          <ProtectedRoute>
+            <SavedCards />
+          </ProtectedRoute>
+        } ></Route>
+
         <Route path="/account/update" element={
           <ProtectedRoute>
             <UpdateProfile />
@@ -267,6 +291,16 @@ function App() {
             <Dashboard activeTab={5}>
               <ReviewsTable />
             </Dashboard>
+          </ProtectedRoute>
+        } ></Route>
+
+        {/* marketing / support pages (former external links — now our own) */}
+        <Route path="/sell" element={<SellOnFlipkart />} />
+        <Route path="/advertise" element={<Advertise />} />
+
+        <Route path="/support" element={
+          <ProtectedRoute>
+            <CustomerCare />
           </ProtectedRoute>
         } ></Route>
 

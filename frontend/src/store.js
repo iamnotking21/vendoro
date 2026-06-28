@@ -10,6 +10,12 @@ import { wishlistReducer } from './reducers/wishlistReducer';
 import { addressReducer } from './reducers/addressReducer';
 import { couponReducer, availableCouponsReducer } from './reducers/couponReducer';
 import { myReviewsReducer } from './reducers/myReviewsReducer';
+import { giftCardReducer } from './reducers/giftCardReducer';
+import { upiReducer } from './reducers/upiReducer';
+import { cardReducer } from './reducers/cardReducer';
+import { sellerApplicationReducer } from './reducers/sellerReducer';
+import { supportReducer } from './reducers/supportReducer';
+import { adLeadReducer } from './reducers/adLeadReducer';
 
 const reducer = combineReducers({
     user: userReducer,
@@ -37,6 +43,12 @@ const reducer = combineReducers({
     coupon: couponReducer,
     availableCoupons: availableCouponsReducer,
     myReviews: myReviewsReducer,
+    giftCards: giftCardReducer,
+    savedUpi: upiReducer,
+    savedCards: cardReducer,
+    sellerApplication: sellerApplicationReducer,
+    support: supportReducer,
+    adLead: adLeadReducer,
 });
 
 let initialState = {

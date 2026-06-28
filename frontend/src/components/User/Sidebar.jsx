@@ -72,9 +72,9 @@ const Sidebar = ({ activeTab }) => {
                     <p className="flex w-full justify-between font-medium text-ink-soft">PAYMENTS</p>
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600 flex justify-between pr-6" to="/">Gift Cards <span className="font-medium text-primary-green">₹0</span></Link>
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Saved UPI</Link>
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Saved Cards</Link>
+                    <Link to="/account/gift-cards" className={`${activeTab === "giftcards" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14 flex justify-between pr-6`}>Gift Cards <span className="font-medium text-primary-green">₹0</span></Link>
+                    <Link to="/account/upi" className={`${activeTab === "upi" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>Saved UPI</Link>
+                    <Link to="/account/cards" className={`${activeTab === "cards" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>Saved Cards</Link>
                 </div>
                 {/* <!-- payments tab --> */}
 
