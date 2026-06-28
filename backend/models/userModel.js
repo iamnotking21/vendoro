@@ -4,6 +4,18 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 
+// Saved address book entry. Field shape mirrors orderModel.shippingInfo exactly
+// so a chosen address copies straight into a new order at checkout.
+const addressSchema = new mongoose.Schema({
+    address: { type: String, required: true },
+    city: { type: String, required: true },
+    state: { type: String, required: true },
+    country: { type: String, required: true },
+    pincode: { type: Number, required: true },
+    phoneNo: { type: Number, required: true },
+    isDefault: { type: Boolean, default: false },
+});
+
 const userSchema = new mongoose.Schema({
     name: {
         type: String,
@@ -36,25 +48,43 @@ const userSchema = new mongoose.Schema({
         type: String,
         default: "user",
     },
+    // Saved address book (capped in the controller). Exactly one isDefault.
+    addresses: [addressSchema],
+    // Bumped to revoke every previously issued JWT for this user (logout,
+    // password change/reset, admin role change). isAuthenticatedUser rejects
+    // any token whose `tv` claim no longer matches this value.
+    tokenVersion: {
+        type: Number,
+        default: 0,
+        select: false,
+    },
     createdAt: {
         type: Date,
         default: Date.now,
     },
-    resetPasswordToken: String,
-    resetPasswordExpire: Date,
+    resetPasswordToken: {
+        type: String,
+        select: false,
+    },
+    resetPasswordExpire: {
+        type: Date,
+        select: false,
+    },
 });
 
 userSchema.pre("save", async function (next) {
 
     if (!this.isModified("password")) {
-        next();
+        return next();
     }
 
     this.password = await bcrypt.hash(this.password, 10);
 });
 
 userSchema.methods.getJWTToken = function () {
-    return jwt.sign({ id: this._id }, process.env.JWT_SECRET, {
+    // `tv` lets the server revoke this token by bumping the user's tokenVersion.
+    // Defaults to 0 so tokens minted before tokenVersion was selected still match.
+    return jwt.sign({ id: this._id, tv: this.tokenVersion || 0 }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRE
     });
 }

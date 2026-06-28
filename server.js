@@ -1,8 +1,8 @@
 const path = require('path');
 const express = require('express');
-const cloudinary = require('cloudinary');
 const app = require('./backend/app');
 const connectDatabase = require('./backend/config/database');
+const configureCloudinary = require('./backend/config/cloudinary');
 const PORT = process.env.PORT || 4000;
 
 // UncaughtException Error
@@ -13,11 +13,8 @@ process.on('uncaughtException', (err) => {
 
 connectDatabase();
 
-cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-});
+// Configure Cloudinary (falls back to a local stub when credentials are placeholders)
+configureCloudinary();
 
 // deployment
 __dirname = path.resolve();

@@ -17,15 +17,15 @@ module.exports = (err, req, res, next) => {
     }
 
     // wrong jwt error
-    if (err.code === "JsonWebTokenError") {
-        const message = 'JWT Error';
-        err = new ErrorHandler(message, 400);
+    if (err.name === "JsonWebTokenError") {
+        const message = 'Invalid token. Please Login again';
+        err = new ErrorHandler(message, 401);
     }
 
     // jwt expire error
-    if (err.code === "JsonWebTokenError") {
-        const message = 'JWT is Expired';
-        err = new ErrorHandler(message, 400);
+    if (err.name === "TokenExpiredError") {
+        const message = 'Session expired. Please Login again';
+        err = new ErrorHandler(message, 401);
     }
 
     res.status(err.statusCode).json({

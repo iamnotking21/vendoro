@@ -65,4 +65,7 @@ const paymentSchema = new mongoose.Schema({
     }
 });
 
+// Payment-status lookup (paymentController.getPaymentStatus).
+paymentSchema.index({ orderId: 1 });
+
 module.exports = mongoose.model("Payment", paymentSchema);

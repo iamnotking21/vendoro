@@ -5,17 +5,33 @@ const ErrorHandler = require('../utils/errorHandler');
 const sendEmail = require('../utils/sendEmail');
 const crypto = require('crypto');
 const cloudinary = require('cloudinary');
+const RefreshToken = require('../models/refreshTokenModel');
+const {
+    issueSession,
+    revokeAllSessions,
+    clearAuthCookies,
+    verifyAccessToken,
+    verifyRefreshToken,
+} = require('../utils/tokens');
 
 // Register User
 exports.registerUser = asyncErrorHandler(async (req, res, next) => {
 
-    const myCloud = await cloudinary.v2.uploader.upload(req.body.avatar, {
+    const { name, email, gender, password, avatar } = req.body;
+
+    if (!name || !email || !gender || !password) {
+        return next(new ErrorHandler("Please enter name, email, gender and password", 400));
+    }
+
+    if (!avatar) {
+        return next(new ErrorHandler("Please provide an avatar", 400));
+    }
+
+    const myCloud = await cloudinary.v2.uploader.upload(avatar, {
         folder: "avatars",
         width: 150,
         crop: "scale",
     });
-
-    const { name, email, gender, password } = req.body;
 
     const user = await User.create({
         name, 
@@ -28,7 +44,7 @@ exports.registerUser = asyncErrorHandler(async (req, res, next) => {
         },
     });
 
-    sendToken(user, 201, res);
+    await sendToken(user, 201, res);
 });
 
 // Login User
@@ -39,7 +55,7 @@ exports.loginUser = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler("Please Enter Email And Password", 400));
     }
 
-    const user = await User.findOne({ email}).select("+password");
+    const user = await User.findOne({ email}).select("+password +tokenVersion");
 
     if(!user) {
         return next(new ErrorHandler("Invalid Email or Password", 401));
@@ -51,15 +67,29 @@ exports.loginUser = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler("Invalid Email or Password", 401));
     }
 
-    sendToken(user, 201, res);
+    await sendToken(user, 201, res);
 });
 
 // Logout User
 exports.logoutUser = asyncErrorHandler(async (req, res, next) => {
-    res.cookie("token", null, {
-        expires: new Date(Date.now()),
-        httpOnly: true,
-    });
+
+    // Best-effort full revocation: bump tokenVersion (kills every outstanding
+    // access token) and delete this user's refresh tokens, then clear both
+    // cookies. The route is unauthenticated and may be hit with an expired or
+    // absent cookie, so failure here must never block clearing the cookies.
+    const { token, refreshToken } = req.cookies;
+    let userId;
+    try {
+        if (token) userId = verifyAccessToken(token).id;
+    } catch (_) { /* access token expired/invalid */ }
+    if (!userId && refreshToken) {
+        try { userId = verifyRefreshToken(refreshToken).id; } catch (_) { /* ignore */ }
+    }
+    if (userId) {
+        try { await revokeAllSessions(userId); } catch (_) { /* best effort */ }
+    }
+
+    clearAuthCookies(res);
 
     res.status(200).json({
         success: true,
@@ -80,11 +110,15 @@ exports.getUserDetails = asyncErrorHandler(async (req, res, next) => {
 
 // Forgot Password
 exports.forgotPassword = asyncErrorHandler(async (req, res, next) => {
-    
+
+    // Same generic response whether or not the email exists, so an attacker
+    // cannot enumerate registered accounts via this endpoint.
+    const genericMessage = "If an account with that email exists, a password reset link has been sent.";
+
     const user = await User.findOne({email: req.body.email});
 
     if(!user) {
-        return next(new ErrorHandler("User Not Found", 404));
+        return res.status(200).json({ success: true, message: genericMessage });
     }
 
     const resetToken = await user.getResetPasswordToken();
@@ -107,7 +141,7 @@ exports.forgotPassword = asyncErrorHandler(async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            message: `Email sent to ${user.email} successfully`,
+            message: genericMessage,
         });
 
     } catch (error) {
@@ -125,10 +159,10 @@ exports.resetPassword = asyncErrorHandler(async (req, res, next) => {
     // create hash token
     const resetPasswordToken = crypto.createHash("sha256").update(req.params.token).digest("hex");
 
-    const user = await User.findOne({ 
+    const user = await User.findOne({
         resetPasswordToken,
         resetPasswordExpire: { $gt: Date.now() }
-    });
+    }).select("+tokenVersion");
 
     if(!user) {
         return next(new ErrorHandler("Invalid reset password token", 404));
@@ -137,15 +171,18 @@ exports.resetPassword = asyncErrorHandler(async (req, res, next) => {
     user.password = req.body.password;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
+    // Revoke every session that existed before this password reset.
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
 
     await user.save();
-    sendToken(user, 200, res);
+    await RefreshToken.deleteMany({ user: user._id }); // kill all old refresh tokens
+    await sendToken(user, 200, res);                   // re-issue for the current device
 });
 
 // Update Password
 exports.updatePassword = asyncErrorHandler(async (req, res, next) => {
 
-    const user = await User.findById(req.user.id).select("+password");
+    const user = await User.findById(req.user.id).select("+password +tokenVersion");
 
     const isPasswordMatched = await user.comparePassword(req.body.oldPassword);
 
@@ -154,8 +191,12 @@ exports.updatePassword = asyncErrorHandler(async (req, res, next) => {
     }
 
     user.password = req.body.newPassword;
+    // Revoke sessions tied to the old password; the response below re-issues a
+    // fresh cookie carrying the bumped tokenVersion for the current device.
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
-    sendToken(user, 201, res);
+    await RefreshToken.deleteMany({ user: user._id }); // kill all old refresh tokens
+    await sendToken(user, 201, res);                   // re-issue for the current device
 });
 
 // Update User Profile
@@ -188,7 +229,7 @@ exports.updateProfile = asyncErrorHandler(async (req, res, next) => {
     await User.findByIdAndUpdate(req.user.id, newUserData, {
         new: true,
         runValidators: true,
-        useFindAndModify: true,
+        useFindAndModify: false,
     });
 
     res.status(200).json({
@@ -201,7 +242,8 @@ exports.updateProfile = asyncErrorHandler(async (req, res, next) => {
 // Get All Users --ADMIN
 exports.getAllUsers = asyncErrorHandler(async (req, res, next) => {
 
-    const users = await User.find();
+    // Read-only admin list; skip Mongoose hydration (.lean).
+    const users = await User.find().lean();
 
     res.status(200).json({
         success: true,
@@ -234,11 +276,14 @@ exports.updateUserRole = asyncErrorHandler(async (req, res, next) => {
         role: req.body.role,
     }
 
-    await User.findByIdAndUpdate(req.params.id, newUserData, {
+    // Bump tokenVersion so the user re-authenticates and picks up the new role.
+    await User.findByIdAndUpdate(req.params.id, { $set: newUserData, $inc: { tokenVersion: 1 } }, {
         new: true,
         runValidators: true,
         useFindAndModify: false,
     });
+    // Kill the target's refresh tokens too so they can't silently re-mint a session.
+    await RefreshToken.deleteMany({ user: req.params.id });
 
     res.status(200).json({
         success: true,
@@ -258,5 +303,49 @@ exports.deleteUser = asyncErrorHandler(async (req, res, next) => {
 
     res.status(200).json({
         success: true
+    });
+});
+
+// Refresh Session — rotate the refresh token and mint a new access token.
+// The frontend calls this (POST /api/v1/refresh) when an access token expires.
+exports.refreshToken = asyncErrorHandler(async (req, res, next) => {
+
+    const { refreshToken } = req.cookies;
+    if (!refreshToken) {
+        return next(new ErrorHandler("Please Login to Access", 401));
+    }
+
+    // jwt errors (expired/invalid) map to 401 via the error middleware.
+    const decoded = verifyRefreshToken(refreshToken);
+
+    const user = await User.findById(decoded.id).select("+tokenVersion");
+    if (!user) {
+        clearAuthCookies(res);
+        return next(new ErrorHandler("Please Login to Access", 401));
+    }
+
+    // A valid signature whose jti is no longer on record means this refresh
+    // token was already rotated (or revoked) — i.e. replay/theft. Burn every
+    // session for the user as the theft response.
+    const stored = await RefreshToken.findOne({ jti: decoded.jti });
+    if (!stored) {
+        await revokeAllSessions(user._id);
+        clearAuthCookies(res);
+        return next(new ErrorHandler("Session expired. Please Login again", 401));
+    }
+
+    // tokenVersion bumped elsewhere (logout/password/role change) invalidates it.
+    if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+        await RefreshToken.deleteOne({ jti: decoded.jti });
+        clearAuthCookies(res);
+        return next(new ErrorHandler("Session expired. Please Login again", 401));
+    }
+
+    // Rotate: delete the presented jti, issue a brand-new pair.
+    await RefreshToken.deleteOne({ jti: decoded.jti });
+    await issueSession(user, res);
+
+    res.status(200).json({
+        success: true,
     });
 });

@@ -119,4 +119,11 @@ const productSchema = new mongoose.Schema({
     }
 });
 
+// Storefront filter shape: equality(category) -> range(price).
+productSchema.index({ category: 1, price: 1 });
+// Default newest-first list sort.
+productSchema.index({ createdAt: -1 });
+// Index-backed keyword search (searchFeatures.search uses $text).
+productSchema.index({ name: 'text', description: 'text' });
+
 module.exports = mongoose.model('Product', productSchema);

@@ -1,17 +1,14 @@
-const sendToken = (user, statusCode, res) => {
-    const token = user.getJWTToken();
+const { issueSession } = require('./tokens');
 
-    const options = {
-        expires: new Date(
-            Date.now() + process.env.COOKIE_EXPIRE * 24 * 60 * 60 * 1000
-        ),
-        httpOnly: true
-    }
+// Issues a fresh access+refresh session (sets both httpOnly cookies) and responds.
+// The JWT is intentionally NOT returned in the body — the cookie is the only
+// transport, so a leaked response body can't seed a token in client storage.
+const sendToken = async (user, statusCode, res) => {
+    await issueSession(user, res);
 
-    res.status(statusCode).cookie('token', token, options).json({
+    res.status(statusCode).json({
         success: true,
         user,
-        token,
     });
 }
 

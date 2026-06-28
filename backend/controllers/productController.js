@@ -15,12 +15,15 @@ exports.getAllProducts = asyncErrorHandler(async (req, res, next) => {
         .search()
         .filter();
 
-    let products = await searchFeature.query;
-    let filteredProductsCount = products.length;
+    // Count the filtered set with a count query instead of pulling every matching
+    // full document into memory just to read its `.length`.
+    const filteredProductsCount = await Product.countDocuments(searchFeature.query.getFilter());
 
-    searchFeature.pagination(resultPerPage);
-
-    products = await searchFeature.query.clone();
+    // Fetch only the current page, projecting just the fields the product cards
+    // render (drops reviews/specifications/highlights/description arrays).
+    const products = await searchFeature.pagination(resultPerPage).query
+        .select('name price cuttedPrice images ratings numOfReviews brand category stock')
+        .lean();
 
     res.status(200).json({
         success: true,
@@ -33,7 +36,11 @@ exports.getAllProducts = asyncErrorHandler(async (req, res, next) => {
 
 // Get All Products ---Product Sliders
 exports.getProducts = asyncErrorHandler(async (req, res, next) => {
-    const products = await Product.find();
+    // Sliders only render these fields; skip the heavy reviews/specifications
+    // arrays and Mongoose hydration (.lean) since this is read-only JSON.
+    const products = await Product.find()
+        .select('name price cuttedPrice images ratings numOfReviews')
+        .lean();
 
     res.status(200).json({
         success: true,
@@ -58,7 +65,11 @@ exports.getProductDetails = asyncErrorHandler(async (req, res, next) => {
 
 // Get All Products ---ADMIN
 exports.getAdminProducts = asyncErrorHandler(async (req, res, next) => {
-    const products = await Product.find();
+    // Admin table + dashboard charts use these fields only; drop the heavy
+    // reviews/specifications arrays and hydration for a leaner read.
+    const products = await Product.find()
+        .select('name price cuttedPrice images category stock ratings')
+        .lean();
 
     res.status(200).json({
         success: true,

@@ -5,14 +5,12 @@ class SearchFeatures {
     }
 
     search() {
+        // Index-backed full-text search (productSchema text index on name+description)
+        // instead of a leading-wildcard $regex, which can't use an index and forces a
+        // full collection scan on every keyword request.
         const keyword = this.queryString.keyword ? {
-            name: {
-                $regex: this.queryString.keyword,
-                $options: "i",
-            }
+            $text: { $search: this.queryString.keyword }
         } : {};
-
-        // console.log(keyword);
 
         this.query = this.query.find({ ...keyword });
         return this;

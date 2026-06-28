@@ -30,6 +30,11 @@ exports.processPayment = asyncErrorHandler(async (req, res, next) => {
 
     const { amount, email, phoneNo } = req.body;
 
+    const numericAmount = Number(amount);
+    if (!amount || Number.isNaN(numericAmount) || numericAmount <= 0) {
+        return next(new ErrorHandler("Invalid payment amount", 400));
+    }
+
     var params = {};
 
     /* initialize an array */
@@ -39,7 +44,7 @@ exports.processPayment = asyncErrorHandler(async (req, res, next) => {
     params["INDUSTRY_TYPE_ID"] = process.env.PAYTM_INDUSTRY_TYPE;
     params["ORDER_ID"] = "oid" + uuidv4();
     params["CUST_ID"] = process.env.PAYTM_CUST_ID;
-    params["TXN_AMOUNT"] = JSON.stringify(amount);
+    params["TXN_AMOUNT"] = JSON.stringify(numericAmount);
     // params["CALLBACK_URL"] = `${req.protocol}://${req.get("host")}/api/v1/callback`;
     params["CALLBACK_URL"] = `https://${req.get("host")}/api/v1/callback`;
     params["EMAIL"] = email;
@@ -128,6 +133,7 @@ exports.paytmResponse = (req, res, next) => {
 
     } else {
         console.log("Checksum Mismatched");
+        res.redirect(`https://${req.get("host")}/payment/failure`);
     }
 }
 
@@ -141,7 +147,8 @@ const addPayment = async (data) => {
 
 exports.getPaymentStatus = asyncErrorHandler(async (req, res, next) => {
 
-    const payment = await Payment.findOne({ orderId: req.params.id });
+    // Served by the { orderId: 1 } index; read-only so skip hydration (.lean).
+    const payment = await Payment.findOne({ orderId: req.params.id }).lean();
 
     if (!payment) {
         return next(new ErrorHandler("Payment Details Not Found", 404));
