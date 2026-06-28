@@ -165,11 +165,14 @@ const ProductTable = () => {
 
             {loading && <BackdropLoader />}
 
-            <div className="flex justify-between items-center">
-                <h1 className="text-lg font-medium uppercase">products</h1>
-                <Link to="/admin/new_product" className="py-2 px-4 rounded shadow font-medium text-white bg-primary-blue hover:shadow-lg">New Product</Link>
+            <div className="flex flex-wrap justify-between items-center gap-3">
+                <div className="flex items-center gap-3">
+                    <h1 className="text-xl sm:text-2xl font-bold font-display text-ink tracking-tight">Products</h1>
+                    <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 px-2.5 py-1 rounded-full">{rows.length} total</span>
+                </div>
+                <Link to="/admin/new_product" className="py-2.5 px-5 rounded-xl shadow-soft font-semibold text-white bg-brand-gradient hover:shadow-brand-glow transition-shadow whitespace-nowrap">New Product</Link>
             </div>
-            <div className="bg-white rounded-xl shadow-lg w-full" style={{ height: 470 }}>
+            <div className="bg-surface border border-surface-border rounded-2xl shadow-soft w-full overflow-hidden" style={{ height: 470 }}>
 
                 <DataGrid
                     rows={rows}
@@ -177,8 +180,15 @@ const ProductTable = () => {
                     pageSize={10}
                     disableSelectIconOnClick
                     sx={{
-                        boxShadow: 0,
                         border: 0,
+                        boxShadow: 0,
+                        '& .MuiDataGrid-columnHeaders': { backgroundColor: '#f6f7f9', borderBottom: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600, fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#3c4658' },
+                        '& .MuiDataGrid-cell': { borderBottom: '1px solid #eef1f6', color: '#1c2331' },
+                        '& .MuiDataGrid-row:hover': { backgroundColor: '#eef5ff' },
+                        '& .MuiDataGrid-footerContainer': { borderTop: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-virtualScroller': { backgroundColor: '#ffffff' },
+                        '& .MuiDataGrid-columnSeparator': { display: 'none' },
                     }}
                 />
             </div>

@@ -3,9 +3,14 @@
 }
    
 .sidebar::-webkit-scrollbar-track {
-    background-color: #1f2937;
+    background-color: #172337;
 }
-   
+
 .sidebar::-webkit-scrollbar-thumb {
-    background-color: #4b5563;
+    background-color: #2f4566;
+    border-radius: 9999px;
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover {
+    background-color: #3d5a86;
 }

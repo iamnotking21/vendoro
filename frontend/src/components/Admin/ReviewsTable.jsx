@@ -102,11 +102,11 @@ const ReviewsTable = () => {
             <MetaData title="Admin Reviews | Flipkart" />
 
             {loading && <BackdropLoader />}
-            <div className="flex justify-between items-center gap-2 sm:gap-12">
-                <h1 className="text-lg font-medium uppercase">reviews</h1>
-                <input type="text" placeholder="Product ID" value={productId} onChange={(e) => setProductId(e.target.value)} className="outline-none border-0 rounded p-2 w-full shadow hover:shadow-lg" />
+            <div className="flex justify-between items-center gap-3 sm:gap-12">
+                <h1 className="text-xl sm:text-2xl font-bold font-display text-ink tracking-tight shrink-0">Reviews</h1>
+                <input type="text" placeholder="Search by Product ID" value={productId} onChange={(e) => setProductId(e.target.value)} className="outline-none border border-surface-border rounded-xl p-2.5 w-full bg-surface text-ink shadow-card focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition" />
             </div>
-            <div className="bg-white rounded-xl shadow-lg w-full" style={{ height: 450 }}>
+            <div className="bg-surface border border-surface-border rounded-2xl shadow-soft w-full overflow-hidden" style={{ height: 450 }}>
 
                 <DataGrid
                     rows={rows}
@@ -114,8 +114,15 @@ const ReviewsTable = () => {
                     pageSize={10}
                     disableSelectIconOnClick
                     sx={{
-                        boxShadow: 0,
                         border: 0,
+                        boxShadow: 0,
+                        '& .MuiDataGrid-columnHeaders': { backgroundColor: '#f6f7f9', borderBottom: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600, fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#3c4658' },
+                        '& .MuiDataGrid-cell': { borderBottom: '1px solid #eef1f6', color: '#1c2331' },
+                        '& .MuiDataGrid-row:hover': { backgroundColor: '#eef5ff' },
+                        '& .MuiDataGrid-footerContainer': { borderTop: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-virtualScroller': { backgroundColor: '#ffffff' },
+                        '& .MuiDataGrid-columnSeparator': { display: 'none' },
                     }}
                 />
             </div>

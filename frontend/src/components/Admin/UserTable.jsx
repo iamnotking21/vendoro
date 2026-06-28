@@ -126,8 +126,11 @@ const UserTable = () => {
 
             {loading && <BackdropLoader />}
 
-            <h1 className="text-lg font-medium uppercase">users</h1>
-            <div className="bg-white rounded-xl shadow-lg w-full" style={{ height: 470 }}>
+            <div className="flex items-center gap-3">
+                <h1 className="text-xl sm:text-2xl font-bold font-display text-ink tracking-tight">Users</h1>
+                <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 px-2.5 py-1 rounded-full">{rows.length} total</span>
+            </div>
+            <div className="bg-surface border border-surface-border rounded-2xl shadow-soft w-full overflow-hidden" style={{ height: 470 }}>
 
                 <DataGrid
                     rows={rows}
@@ -135,8 +138,15 @@ const UserTable = () => {
                     pageSize={10}
                     disableSelectIconOnClick
                     sx={{
-                        boxShadow: 0,
                         border: 0,
+                        boxShadow: 0,
+                        '& .MuiDataGrid-columnHeaders': { backgroundColor: '#f6f7f9', borderBottom: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600, fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#3c4658' },
+                        '& .MuiDataGrid-cell': { borderBottom: '1px solid #eef1f6', color: '#1c2331' },
+                        '& .MuiDataGrid-row:hover': { backgroundColor: '#eef5ff' },
+                        '& .MuiDataGrid-footerContainer': { borderTop: '1px solid #e6e9ef' },
+                        '& .MuiDataGrid-virtualScroller': { backgroundColor: '#ffffff' },
+                        '& .MuiDataGrid-columnSeparator': { display: 'none' },
                     }}
                 />
             </div>
