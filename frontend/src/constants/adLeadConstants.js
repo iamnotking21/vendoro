@@ -1,0 +1,6 @@
+export const AD_LEAD_REQUEST = "AD_LEAD_REQUEST";
+export const AD_LEAD_SUCCESS = "AD_LEAD_SUCCESS";
+export const AD_LEAD_FAIL = "AD_LEAD_FAIL";
+
+export const RESET_AD_LEAD = "RESET_AD_LEAD";
+export const CLEAR_AD_LEAD_ERRORS = "CLEAR_AD_LEAD_ERRORS";
