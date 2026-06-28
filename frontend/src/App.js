@@ -26,6 +26,8 @@ const MyReviews = lazy(() => import('./components/User/MyReviews'));
 const GiftCards = lazy(() => import('./components/User/GiftCards'));
 const SavedUpi = lazy(() => import('./components/User/SavedUpi'));
 const SavedCards = lazy(() => import('./components/User/SavedCards'));
+const Notifications = lazy(() => import('./components/User/Notifications'));
+const NotificationPreferences = lazy(() => import('./components/User/NotificationPreferences'));
 const ProductDetails = lazy(() => import('./components/ProductDetails/ProductDetails'));
 const Products = lazy(() => import('./components/Products/Products'));
 const Cart = lazy(() => import('./components/Cart/Cart'));
@@ -197,6 +199,18 @@ function App() {
         <Route path="/account/cards" element={
           <ProtectedRoute>
             <SavedCards />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/notifications" element={
+          <ProtectedRoute>
+            <Notifications />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/notifications/preferences" element={
+          <ProtectedRoute>
+            <NotificationPreferences />
           </ProtectedRoute>
         } ></Route>
 

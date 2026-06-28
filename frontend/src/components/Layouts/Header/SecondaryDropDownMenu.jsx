@@ -19,6 +19,7 @@ const SecondaryDropDownMenu = forwardRef(({ setToggleSecondaryDropDown }, ref) =
         {
             title: "Notification Preferences",
             icon: <NotificationsIcon sx={{ fontSize: "18px" }} />,
+            to: "/account/notifications/preferences",
         },
         {
             title: "Sell on Flipkart",

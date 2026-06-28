@@ -5,6 +5,7 @@ import Searchbar from './Searchbar';
 import logo from '../../../assets/images/logo.png';
 import PrimaryDropDownMenu from './PrimaryDropDownMenu';
 import SecondaryDropDownMenu from './SecondaryDropDownMenu';
+import NotificationBell from './NotificationBell';
 import { useCallback, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
@@ -67,6 +68,8 @@ const Header = () => {
           </button>
 
           {toggleSecondaryDropDown && <SecondaryDropDownMenu ref={secondaryMenuRef} setToggleSecondaryDropDown={setToggleSecondaryDropDown} />}
+
+          {isAuthenticated && <NotificationBell />}
 
           <Link to="/cart" className="flex items-center text-white font-semibold gap-2 relative px-2 py-1 rounded-md transition-colors hover:bg-white/10" aria-label={`Cart, ${cartItems.length} items`}>
             <span><ShoppingCartIcon /></span>

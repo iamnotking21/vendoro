@@ -16,6 +16,7 @@ import { cardReducer } from './reducers/cardReducer';
 import { sellerApplicationReducer } from './reducers/sellerReducer';
 import { supportReducer } from './reducers/supportReducer';
 import { adLeadReducer } from './reducers/adLeadReducer';
+import { notificationReducer } from './reducers/notificationReducer';
 
 const reducer = combineReducers({
     user: userReducer,
@@ -49,6 +50,7 @@ const reducer = combineReducers({
     sellerApplication: sellerApplicationReducer,
     support: supportReducer,
     adLead: adLeadReducer,
+    notifications: notificationReducer,
 });
 
 let initialState = {
