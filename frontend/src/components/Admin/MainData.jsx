@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import Chart from 'chart.js/auto'
 import { Doughnut, Line, Pie, Bar } from 'react-chartjs-2';
 import { getAdminProducts } from '../../actions/productAction';
@@ -6,7 +6,9 @@ import { useSelector, useDispatch } from 'react-redux';
 import { getAllOrders } from '../../actions/orderAction';
 import { getAllUsers } from '../../actions/userAction';
 import { categories } from '../../utils/constants';
+import useAdminOrdersStream from '../../hooks/useAdminOrdersStream';
 import MetaData from '../Layouts/MetaData';
+import Reveal from '../Layouts/Reveal';
 
 const MainData = () => {
 
@@ -29,6 +31,23 @@ const MainData = () => {
         dispatch(getAllOrders());
         dispatch(getAllUsers());
     }, [dispatch]);
+
+    // Live dashboard: when an order is placed, updated, or deleted, refetch the
+    // authoritative order set (and products, since shipping decrements stock).
+    // Debounced so a burst of events triggers a single refresh.
+    const refreshTimer = useRef(null);
+    const handleOrdersEvent = useCallback(() => {
+        if (refreshTimer.current) return; // a refresh is already scheduled
+        refreshTimer.current = setTimeout(() => {
+            refreshTimer.current = null;
+            dispatch(getAllOrders());
+            dispatch(getAdminProducts());
+        }, 800);
+    }, [dispatch]);
+
+    useEffect(() => () => clearTimeout(refreshTimer.current), []);
+
+    useAdminOrdersStream(handleOrdersEvent);
 
     let totalAmount = orders?.reduce((total, order) => total + order.totalPrice, 0);
 
@@ -100,25 +119,25 @@ const MainData = () => {
             <MetaData title="Admin Dashboard | Flipkart" />
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-6">
-                <div className="flex flex-col bg-purple-600 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl p-6">
+                <div className="flex flex-col bg-purple-600 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl transition-shadow p-6 animate-slide-up" style={{ animationDelay: '0ms' }}>
                     <h4 className="text-gray-100 font-medium">Total Sales Amount</h4>
                     <h2 className="text-2xl font-bold">₹{totalAmount?.toLocaleString()}</h2>
                 </div>
-                <div className="flex flex-col bg-red-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl p-6">
+                <div className="flex flex-col bg-red-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl transition-shadow p-6 animate-slide-up" style={{ animationDelay: '70ms' }}>
                     <h4 className="text-gray-100 font-medium">Total Orders</h4>
                     <h2 className="text-2xl font-bold">{orders?.length}</h2>
                 </div>
-                <div className="flex flex-col bg-yellow-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl p-6">
+                <div className="flex flex-col bg-yellow-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl transition-shadow p-6 animate-slide-up" style={{ animationDelay: '140ms' }}>
                     <h4 className="text-gray-100 font-medium">Total Products</h4>
                     <h2 className="text-2xl font-bold">{products?.length}</h2>
                 </div>
-                <div className="flex flex-col bg-green-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl p-6">
+                <div className="flex flex-col bg-green-500 text-white gap-2 rounded-xl shadow-lg hover:shadow-xl transition-shadow p-6 animate-slide-up" style={{ animationDelay: '210ms' }}>
                     <h4 className="text-gray-100 font-medium">Total Users</h4>
                     <h2 className="text-2xl font-bold">{users?.length}</h2>
                 </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-8 min-w-full">
+            <Reveal as="div" className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-8 min-w-full">
                 <div className="bg-white rounded-xl h-auto w-full shadow-lg p-2">
                     <Line data={lineState} />
                 </div>
@@ -127,9 +146,9 @@ const MainData = () => {
                     <span className="font-medium uppercase text-gray-800">Order Status</span>
                     <Pie data={pieState} />
                 </div>
-            </div>
+            </Reveal>
 
-            <div className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-8 min-w-full mb-6">
+            <Reveal as="div" className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-8 min-w-full mb-6">
                 <div className="bg-white rounded-xl h-auto w-full shadow-lg p-2">
                     <Bar data={barState} />
                 </div>
@@ -138,7 +157,7 @@ const MainData = () => {
                     <span className="font-medium uppercase text-gray-800">Stock Status</span>
                     <Doughnut data={doughnutState} />
                 </div>
-            </div>
+            </Reveal>
         </>
     );
 };

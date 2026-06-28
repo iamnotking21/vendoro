@@ -6,6 +6,10 @@ import { BrowserRouter as Router } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import store from './store';
 import { SnackbarProvider } from 'notistack';
+import setupAxios from './utils/setupAxios';
+
+// Install the global 401 -> refresh -> retry interceptor (single-flight).
+setupAxios();
 
 ReactDOM.render(
   <React.StrictMode>

@@ -50,16 +50,16 @@ const catNav = [
 
 const Categories = () => {
     return (
-        <section className="hidden sm:block bg-white mt-10 mb-4 min-w-full px-12 py-1 shadow overflow-hidden">
+        <section className="hidden sm:block bg-white mt-10 mb-4 min-w-full px-12 py-3 shadow-card rounded-xl overflow-hidden">
 
-            <div className="flex items-center justify-between mt-4">
+            <div className="flex items-center justify-between">
 
                 {catNav.map((item, i) => (
-                    <Link to={`/products?category=${item.name}`} className="flex flex-col gap-1 items-center p-2 group" key={i}>
-                        <div className="h-16 w-16">
+                    <Link to={`/products?category=${item.name}`} className="flex flex-col gap-1.5 items-center px-3 py-2 rounded-xl group transition-colors hover:bg-brand-50" key={i}>
+                        <div className="h-16 w-16 transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
                             <img draggable="false" className="h-full w-full object-contain" src={item.icon} alt={item.name} />
                         </div>
-                        <span className="text-sm text-gray-800 font-medium group-hover:text-primary-blue">{item.name}</span>
+                        <span className="text-sm text-ink-soft font-semibold group-hover:text-brand-600 transition-colors">{item.name}</span>
                     </Link>
                 ))}
 

@@ -44,11 +44,11 @@ const Login = () => {
             <main className="w-full mt-12 sm:pt-20 sm:mt-0">
 
                 {/* <!-- row --> */}
-                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-lg">
+                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-soft-lg rounded-xl overflow-hidden animate-fade-in">
                     {/* <!-- sidebar column  --> */}
-                    <div className="loginSidebar bg-primary-blue p-10 pr-12 hidden sm:flex flex-col gap-4 w-2/5">
-                        <h1 className="font-medium text-white text-3xl">Login</h1>
-                        <p className="text-gray-200 text-lg">Get access to your Orders, Wishlist and Recommendations</p>
+                    <div className="loginSidebar bg-brand-600 p-10 pr-12 hidden sm:flex flex-col gap-4 w-2/5 rounded-l-xl">
+                        <h1 className="font-display font-semibold text-white text-3xl leading-tight">Login</h1>
+                        <p className="text-brand-100 text-lg leading-relaxed">Get access to your Orders, Wishlist and Recommendations</p>
                     </div>
                     {/* <!-- sidebar column  --> */}
 
@@ -67,6 +67,7 @@ const Login = () => {
                                         id="email"
                                         label="Email"
                                         type="email"
+                                        autoComplete="email"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
@@ -76,6 +77,7 @@ const Login = () => {
                                         id="password"
                                         label="Password"
                                         type="password"
+                                        autoComplete="current-password"
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         required
@@ -84,9 +86,9 @@ const Login = () => {
 
                                     {/* <!-- button container --> */}
                                     <div className="flex flex-col gap-2.5 mt-2 mb-32">
-                                        <p className="text-xs text-primary-grey text-left">By continuing, you agree to Flipkart's <a href="https://www.flipkart.com/pages/terms" className="text-primary-blue"> Terms of Use</a> and <a href="https://www.flipkart.com/pages/privacypolicy" className="text-primary-blue"> Privacy Policy.</a></p>
-                                        <button type="submit" className="text-white py-3 w-full bg-primary-orange shadow hover:shadow-lg rounded-sm font-medium">Login</button>
-                                        <Link to="/password/forgot" className="hover:bg-gray-50 text-primary-blue text-center py-3 w-full shadow border rounded-sm font-medium">Forgot Password?</Link>
+                                        <p className="text-xs text-ink-muted text-left">By continuing, you agree to Flipkart's <a href="#" onClick={(e) => e.preventDefault()} className="text-brand-600 font-medium"> Terms of Use</a> and <a href="#" onClick={(e) => e.preventDefault()} className="text-brand-600 font-medium"> Privacy Policy.</a></p>
+                                        <button type="submit" className="text-white py-3 w-full bg-accent-gradient rounded-md font-medium shadow-accent-glow hover:brightness-105 transition">Login</button>
+                                        <Link to="/password/forgot" className="text-brand-600 text-center py-3 w-full rounded-md font-medium ring-1 ring-surface-border hover:bg-surface-muted transition">Forgot Password?</Link>
                                     </div>
                                     {/* <!-- button container --> */}
 
@@ -94,7 +96,7 @@ const Login = () => {
                             </form>
                             {/* <!-- input container --> */}
 
-                            <Link to="/register" className="font-medium text-sm text-primary-blue">New to Flipkart? Create an account</Link>
+                            <Link to="/register" className="font-medium text-sm text-brand-600 hover:text-brand-700 transition">New to Flipkart? Create an account</Link>
                         </div>
                         {/* <!-- edit info container --> */}
 

@@ -28,86 +28,86 @@ const Sidebar = ({ activeTab }) => {
         <div className="hidden sm:flex flex-col gap-4 w-1/4 px-1">
 
             {/* <!-- profile card --> */}
-            <div className="flex items-center gap-4 p-3 bg-white rounded-sm shadow">
+            <div className="flex items-center gap-4 p-4 bg-white rounded-xl shadow-card">
                 {/* <!-- user icon --> */}
-                <div className="w-12 h-12 rounded-full">
+                <div className="w-12 h-12 rounded-full ring-2 ring-brand-100">
                     <img draggable="false" className="h-full w-full object-cover rounded-full" src={user.avatar.url} alt="Avatar" />
                 </div>
                 {/* <!-- user icon --> */}
                 <div className="flex flex-col gap-1">
-                    <p className="text-xs">Hello,</p>
-                    <h2 className="font-medium">{user.name}</h2>
+                    <p className="text-xs text-ink-muted">Hello,</p>
+                    <h2 className="font-medium text-ink">{user.name}</h2>
                 </div>
             </div>
             {/* <!-- profile card --> */}
 
             {/* <!-- nav tiles --> */}
-            <div className="flex flex-col bg-white rounded-sm shadow">
+            <div className="flex flex-col bg-white rounded-xl shadow-card overflow-hidden">
 
                 {/* <!-- my orders tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4 border-b">
-                    <span className="text-primary-blue"><FolderIcon /></span>
-                    <Link className="flex w-full justify-between font-medium text-gray-500 hover:text-primary-blue" to="/orders">
+                    <span className="text-brand-600" aria-hidden="true"><FolderIcon /></span>
+                    <Link className="flex w-full justify-between font-medium text-ink-soft hover:text-brand-600" to="/orders">
                         MY ORDERS
-                        <span><ChevronRightIcon /></span>
+                        <span aria-hidden="true"><ChevronRightIcon /></span>
                     </Link>
                 </div>
                 {/* <!-- my orders tab --> */}
 
                 {/* <!-- account settings tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4">
-                    <span className="text-primary-blue"><PersonIcon /></span>
-                    <p className="flex w-full justify-between font-medium text-gray-500">ACCOUNT SETTINGS</p>
+                    <span className="text-brand-600" aria-hidden="true"><PersonIcon /></span>
+                    <p className="flex w-full justify-between font-medium text-ink-soft">ACCOUNT SETTINGS</p>
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
-                    <Link to="/account" className={`${activeTab === "profile" ? "bg-blue-50 text-primary-blue font-medium" : "hover:bg-blue-50 hover:text-primary-blue"} p-3 pl-14`}>Profile Information</Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">Manage Addresses</Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">PAN Card Information</Link>
+                    <Link to="/account" className={`${activeTab === "profile" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>Profile Information</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Manage Addresses</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">PAN Card Information</Link>
                 </div>
                 {/* <!-- account settings tab --> */}
 
                 {/* <!-- payments tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4">
-                    <span className="text-primary-blue"><AccountBalanceWalletIcon /></span>
-                    <p className="flex w-full justify-between font-medium text-gray-500">PAYMENTS</p>
+                    <span className="text-brand-600" aria-hidden="true"><AccountBalanceWalletIcon /></span>
+                    <p className="flex w-full justify-between font-medium text-ink-soft">PAYMENTS</p>
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue flex justify-between pr-6" to="/">Gift Cards <span className="font-medium text-primary-green">₹0</span></Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">Saved UPI</Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">Saved Cards</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600 flex justify-between pr-6" to="/">Gift Cards <span className="font-medium text-primary-green">₹0</span></Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Saved UPI</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Saved Cards</Link>
                 </div>
                 {/* <!-- payments tab --> */}
 
                 {/* <!-- my chats tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4 border-b">
-                    <span className="text-primary-blue"><ChatIcon /></span>
-                    <Link className="flex w-full justify-between font-medium text-gray-500 hover:text-primary-blue" to="/">
+                    <span className="text-brand-600" aria-hidden="true"><ChatIcon /></span>
+                    <Link className="flex w-full justify-between font-medium text-ink-soft hover:text-brand-600" to="/">
                         MY CHATS
-                        <span><ChevronRightIcon /></span>
+                        <span aria-hidden="true"><ChevronRightIcon /></span>
                     </Link>
                 </div>
                 {/* <!-- my chats tab --> */}
 
                 {/* <!-- my stuff tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4">
-                    <span className="text-primary-blue"><FolderSharedIcon /></span>
-                    <p className="flex w-full justify-between font-medium text-gray-500">MY STUFF</p>
+                    <span className="text-brand-600" aria-hidden="true"><FolderSharedIcon /></span>
+                    <p className="flex w-full justify-between font-medium text-ink-soft">MY STUFF</p>
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">My Coupons</Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">My Reviews & Ratings</Link>
-                    <Link className="p-3 pl-14 hover:bg-blue-50 hover:text-primary-blue" to="/">All Notifications</Link>
-                    <Link to="/wishlist" className={`${activeTab === "wishlist" ? "bg-blue-50 text-primary-blue font-medium" : "hover:bg-blue-50 hover:text-primary-blue"} p-3 pl-14`}>My Wishlist</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">My Coupons</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">My Reviews & Ratings</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">All Notifications</Link>
+                    <Link to="/wishlist" className={`${activeTab === "wishlist" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>My Wishlist</Link>
                 </div>
                 {/* <!-- my stuff tab --> */}
 
                 {/* <!-- logout tab --> */}
                 <div className="flex items-center gap-5 px-4 py-4 border-b">
-                    <span className="text-primary-blue"><PowerSettingsNewIcon /></span>
-                    <div className="flex w-full justify-between font-medium text-gray-500 hover:text-primary-blue cursor-pointer" onClick={handleLogout}>
+                    <span className="text-brand-600" aria-hidden="true"><PowerSettingsNewIcon /></span>
+                    <button type="button" className="flex w-full justify-between font-medium text-ink-soft hover:text-brand-600 cursor-pointer" onClick={handleLogout}>
                         Logout
-                        <span><ChevronRightIcon /></span>
-                    </div>
+                        <span aria-hidden="true"><ChevronRightIcon /></span>
+                    </button>
                 </div>
                 {/* <!-- logout tab --> */}
 
@@ -115,9 +115,9 @@ const Sidebar = ({ activeTab }) => {
             {/* <!-- nav tiles --> */}
 
             {/* <!-- frequenty visited tab --> */}
-            <div className="flex flex-col items-start gap-2 p-4 bg-white rounded-sm shadow">
-                <span className="text-xs font-medium">Frequently Visited:</span>
-                <div className="flex gap-2.5 text-xs text-gray-500">
+            <div className="flex flex-col items-start gap-2 p-4 bg-white rounded-xl shadow-card">
+                <span className="text-xs font-medium text-ink">Frequently Visited:</span>
+                <div className="flex gap-2.5 text-xs text-ink-muted">
                     <Link to="/password/update">Change Password</Link>
                     <Link to="/orders">Track Order</Link>
                     <Link to="/">Help Center</Link>

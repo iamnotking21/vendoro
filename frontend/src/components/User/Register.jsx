@@ -94,7 +94,7 @@ const Register = () => {
             <main className="w-full mt-12 sm:pt-20 sm:mt-0">
 
                 {/* <!-- row --> */}
-                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-lg">
+                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-soft-lg rounded-xl overflow-hidden animate-fade-in">
 
                     <FormSidebar
                         title="Looks like you're new here!"
@@ -119,6 +119,7 @@ const Register = () => {
                                         id="full-name"
                                         label="Full Name"
                                         name="name"
+                                        autoComplete="name"
                                         value={name}
                                         onChange={handleDataChange}
                                         required
@@ -129,6 +130,7 @@ const Register = () => {
                                         label="Email"
                                         type="email"
                                         name="email"
+                                        autoComplete="email"
                                         value={email}
                                         onChange={handleDataChange}
                                         required
@@ -138,12 +140,12 @@ const Register = () => {
 
                                 {/* <!-- gender input --> */}
                                 <div className="flex gap-4 items-center">
-                                    <h2 className="text-md">Your Gender :</h2>
+                                    <h2 className="text-md text-ink-soft font-medium" id="register-gender-label">Your Gender :</h2>
                                     <div className="flex items-center gap-6" id="radioInput">
                                         <RadioGroup
                                             row
-                                            aria-labelledby="radio-buttons-group-label"
-                                            name="radio-buttons-group"
+                                            aria-labelledby="register-gender-label"
+                                            name="gender-radio-group"
                                         >
                                             <FormControlLabel name="gender" value="male" onChange={handleDataChange} control={<Radio required />} label="Male" />
                                             <FormControlLabel name="gender" value="female" onChange={handleDataChange} control={<Radio required />} label="Female" />
@@ -159,6 +161,7 @@ const Register = () => {
                                         label="Password"
                                         type="password"
                                         name="password"
+                                        autoComplete="new-password"
                                         value={password}
                                         onChange={handleDataChange}
                                         required
@@ -168,6 +171,7 @@ const Register = () => {
                                         label="Confirm Password"
                                         type="password"
                                         name="cpassword"
+                                        autoComplete="new-password"
                                         value={cpassword}
                                         onChange={handleDataChange}
                                         required
@@ -181,7 +185,7 @@ const Register = () => {
                                         src={avatarPreview}
                                         sx={{ width: 56, height: 56 }}
                                     />
-                                    <label className="rounded font-medium bg-gray-400 text-center cursor-pointer text-white w-full py-2 px-2.5 shadow hover:shadow-lg">
+                                    <label className="rounded-md font-medium bg-surface-subtle text-center cursor-pointer text-ink-soft w-full py-2.5 px-2.5 ring-1 ring-surface-border hover:bg-surface-muted transition">
                                         <input
                                             type="file"
                                             name="avatar"
@@ -192,8 +196,8 @@ const Register = () => {
                                         Choose File
                                     </label>
                                 </div>
-                                <button type="submit" className="text-white py-3 w-full bg-primary-orange shadow hover:shadow-lg rounded-sm font-medium">Signup</button>
-                                <Link to="/login" className="hover:bg-gray-50 text-primary-blue text-center py-3 w-full shadow border rounded-sm font-medium">Existing User? Log in</Link>
+                                <button type="submit" className="text-white py-3 w-full bg-accent-gradient rounded-md font-medium shadow-accent-glow hover:brightness-105 transition">Signup</button>
+                                <Link to="/login" className="text-brand-600 text-center py-3 w-full rounded-md font-medium ring-1 ring-surface-border hover:bg-surface-muted transition">Existing User? Log in</Link>
                             </div>
 
                         </form>

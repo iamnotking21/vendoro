@@ -35,10 +35,10 @@ const Stepper = ({ activeStep, children }) => {
                 return (
                     <>
                         {activeStep === index ? (
-                            <div className="flex flex-col shadow rounded-sm">
-                                <div className="flex items-center rounded-t-sm bg-primary-blue px-6 py-2 gap-4">
-                                    <span className="h-5 w-5 flex items-center justify-center text-xs font-medium bg-white rounded-sm text-primary-blue">{index + 1}</span>
-                                    <h2 className="font-medium text-white">{step.label}</h2>
+                            <div className="flex flex-col shadow-card rounded-xl overflow-hidden bg-white animate-fade-in">
+                                <div className="flex items-center rounded-t-xl bg-brand-gradient px-6 py-3 gap-4">
+                                    <span className="h-6 w-6 flex items-center justify-center text-xs font-semibold bg-white rounded-full text-brand-600 shadow-soft">{index + 1}</span>
+                                    <h2 className="font-display font-semibold tracking-wide text-white">{step.label}</h2>
                                 </div>
                                 {children}
                             </div>
@@ -61,12 +61,12 @@ const Stepper = ({ activeStep, children }) => {
 
 const Step = ({ isDesc, label, desc, index }) => {
     return (
-        <div className="flex bg-white shadow px-4 py-3 pb-4 rounded-sm">
-            <span className="mt-2 ml-2 mr-4 h-5 w-5 flex items-center justify-center text-xs font-medium bg-gray-100 rounded-sm text-primary-blue">{index + 1}</span>
+        <div className="flex bg-white shadow-card px-4 py-3 pb-4 rounded-xl">
+            <span className={`mt-2 ml-2 mr-4 h-6 w-6 flex items-center justify-center text-xs font-semibold rounded-full ${isDesc ? "bg-brand-50 text-brand-600 ring-1 ring-brand-200" : "bg-surface-subtle text-ink-muted"}`}>{index + 1}</span>
             <div className="flex flex-col mt-1 gap-0.5">
-                <h2 className="font-medium text-gray-500 flex items-center gap-2">{label}
+                <h2 className="font-semibold text-ink-muted flex items-center gap-2">{label}
                     {isDesc && (
-                        <span className="text-primary-blue mb-1"><CheckIcon sx={{ fontSize: "20px" }} /></span>
+                        <span className="text-primary-green mb-1"><CheckIcon sx={{ fontSize: "20px" }} /></span>
                     )}
                 </h2>
                 {isDesc && desc}

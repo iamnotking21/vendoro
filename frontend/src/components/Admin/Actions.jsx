@@ -19,11 +19,11 @@ const Actions = ({ id, deleteHandler, name, editRoute }) => {
         <>
             <div className="flex justify-between items-center gap-3">
                 {editRoute !== "review" && (
-                    <Link to={`/admin/${editRoute}/${id}`} className="text-blue-600 hover:bg-blue-200 p-1 rounded-full bg-blue-100">
+                    <Link to={`/admin/${editRoute}/${id}`} aria-label="Edit" className="text-blue-600 hover:bg-blue-200 p-1 rounded-full bg-blue-100">
                         <EditIcon />
                     </Link>
                 )}
-                <button onClick={() => setOpen(true)} className="text-red-600 hover:bg-red-200 p-1 rounded-full bg-red-100">
+                <button onClick={() => setOpen(true)} aria-label="Delete" className="text-red-600 hover:bg-red-200 p-1 rounded-full bg-red-100">
                     <DeleteIcon />
                 </button>
             </div>

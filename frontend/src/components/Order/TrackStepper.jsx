@@ -1,4 +1,6 @@
-import { Step, StepLabel, Stepper } from '@mui/material';
+import Step from '@mui/material/Step';
+import StepLabel from '@mui/material/StepLabel';
+import Stepper from '@mui/material/Stepper';
 import CircleIcon from '@mui/icons-material/Circle';
 import { formatDate } from '../../utils/functions';
 
@@ -19,8 +21,8 @@ const TrackStepper = ({ activeStep, orderOn, shippedAt, deliveredAt }) => {
         },
     ];
 
-    const completedIcon = <span className="text-primary-green animate-pulse"><CircleIcon sx={{ fontSize: "16px" }} /></span>;
-    const pendingIcon = <span className="text-gray-400"><CircleIcon sx={{ fontSize: "16px" }} /></span>;
+    const completedIcon = <span className="text-brand-500 animate-pulse"><CircleIcon sx={{ fontSize: "16px" }} /></span>;
+    const pendingIcon = <span className="text-ink-faint"><CircleIcon sx={{ fontSize: "16px" }} /></span>;
 
     return (
         <Stepper activeStep={activeStep} alternativeLabel>
@@ -37,13 +39,13 @@ const TrackStepper = ({ activeStep, orderOn, shippedAt, deliveredAt }) => {
                     >
                         {activeStep >= index ? (
                             <div className="flex flex-col">
-                                <span className="text-primary-green font-medium">{item.status}</span>
+                                <span className="text-brand-600 font-semibold">{item.status}</span>
                                 {item.dt !== "Invalid Date" && (
-                                    <span className="text-primary-green font-medium">{item.dt}</span>
+                                    <span className="text-brand-500 font-medium">{item.dt}</span>
                                 )}
                             </div>
                         ) : (
-                            <span className="text-gray-400 font-medium">{item.status}</span>
+                            <span className="text-ink-faint font-medium">{item.status}</span>
                         )}
                     </StepLabel>
                 </Step>

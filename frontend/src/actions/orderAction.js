@@ -27,6 +27,19 @@ export const newOrder = (order) => async (dispatch) => {
     }
 };
 
+// Cancel an order (pre-ship). Returns the updated order; throws on failure.
+export const cancelOrder = (id) => async () => {
+    const { data } = await axios.put(`/api/v1/order/${id}/cancel`);
+    return data;
+};
+
+// Request a return for a delivered order. Throws on failure.
+export const requestReturn = (id, reason) => async () => {
+    const config = { headers: { "Content-Type": "application/json" } };
+    const { data } = await axios.post(`/api/v1/order/${id}/return`, { reason }, config);
+    return data;
+};
+
 // Get User Orders
 export const myOrders = () => async (dispatch) => {
     try {

@@ -13,5 +13,6 @@ export const formatDate = (dt) => {
 }
 
 export const getRandomProducts = (prodsArray, n) => {
-    return prodsArray.sort(() => 0.5 - Math.random()).slice(0, n)
+    // copy before sorting so we never mutate the source array (e.g. Redux state)
+    return [...prodsArray].sort(() => 0.5 - Math.random()).slice(0, n)
 }

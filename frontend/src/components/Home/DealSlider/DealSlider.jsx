@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import Product from './Product';
 import Slider from 'react-slick';
 import { NextBtn, PreviousBtn } from '../Banner/Banner';
@@ -41,18 +42,20 @@ export const settings = {
 };
 
 const DealSlider = ({ title }) => {
+    // compute the random selection once per mount instead of on every render
+    const items = useMemo(() => getRandomProducts(offerProducts, 12), []);
     return (
-        <section className="bg-white w-full shadow overflow-hidden">
+        <section className="bg-white w-full shadow-card rounded-xl overflow-hidden">
             {/* <!-- header --> */}
-            <div className="flex px-6 py-3 justify-between items-center">
-                <h1 className="text-xl font-medium">{title}</h1>
-                <Link to="/products" className="bg-primary-blue text-xs font-medium text-white px-5 py-2.5 rounded-sm shadow-lg">VIEW ALL</Link>
+            <div className="flex px-6 py-4 justify-between items-center">
+                <h1 className="text-xl font-semibold font-display text-ink">{title}</h1>
+                <Link to="/products" className="bg-brand-gradient text-xs font-semibold text-white px-5 py-2.5 rounded-lg shadow-brand-glow transition-all duration-200 hover:brightness-105 hover:-translate-y-px active:translate-y-0">VIEW ALL</Link>
             </div>
-            <hr />
+            <hr className="border-surface-border" />
             {/* <!-- header --> */}
 
                 <Slider {...settings}>
-                    {getRandomProducts(offerProducts, 12).map((item, i) => (
+                    {items.map((item, i) => (
                         <Product {...item} key={i} />
                     ))}
                 </Slider>

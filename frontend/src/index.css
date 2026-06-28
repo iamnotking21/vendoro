@@ -1,10 +1,70 @@
+/* Premium UI font stack: Inter for body/UI, Poppins for display */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+}
+
 body {
-    background-color: #f1f3f6;
-    font-family: 'Roboto', sans-serif;
+    background-color: #f6f7f9;
+    color: #1c2331;
+    font-family: 'Inter', 'Roboto', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+/* Refined, accessible focus ring for keyboard users only.
+   The box-shadow gives the visible blue ring on normal displays; the
+   transparent outline is invisible normally but becomes a real, visible
+   focus indicator under Windows High Contrast / forced-colors mode, where
+   box-shadows are dropped. (WCAG 2.4.7 Focus Visible) */
+:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 3px rgba(40, 116, 240, 0.45);
+    border-radius: 4px;
+}
+
+/* Guarantee a focus indicator even where box-shadow is unavailable */
+@media (forced-colors: active) {
+    :focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+}
+
+/* Text selection */
+::selection {
+    background-color: rgba(40, 116, 240, 0.18);
+    color: #172337;
+}
+
+/* Modern, slim scrollbars */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #c3cad6 transparent;
+}
+*::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+    background-color: #c3cad6;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+    background-color: #9aa1b1;
 }
 
 /* hover navbar dropdown arrow */
@@ -12,6 +72,7 @@ body {
   border-left: 11px solid transparent;
   border-right: 11px solid transparent;
   border-bottom: 11px solid #fff;
+  filter: drop-shadow(0 -2px 2px rgba(16, 24, 40, 0.06));
 }
 /* hover navbar dropdown arrow */
 
@@ -22,3 +83,107 @@ body {
     background-repeat: no-repeat;
 }
 /* login signup sidebar bg image */
+
+/* ============================================================
+   Premium reusable utility classes
+   ============================================================ */
+
+/* Skeleton shimmer for loading states */
+.skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: #e9edf3;
+}
+.skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+    animation: shimmer 1.6s infinite;
+}
+@keyframes shimmer {
+    100% { transform: translateX(100%); }
+}
+
+/* Subtle card lift on hover */
+.card-lift {
+    transition: transform .3s cubic-bezier(.22, 1, .36, 1), box-shadow .3s cubic-bezier(.22, 1, .36, 1);
+}
+.card-lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 38px -16px rgba(16, 24, 40, 0.22), 0 4px 10px -4px rgba(16, 24, 40, 0.10);
+}
+
+/* Glass surface (used for sticky/overlay chrome) */
+.glass {
+    background-color: rgba(255, 255, 255, 0.72);
+    backdrop-filter: saturate(160%) blur(12px);
+    -webkit-backdrop-filter: saturate(160%) blur(12px);
+}
+
+/* Hide scrollbar where a clean horizontal scroll is wanted */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ============================================================
+   Scroll-reveal primitive (paired with <Reveal />).
+   Starts hidden + nudged down; `.is-visible` (added by the
+   IntersectionObserver) animates it into place on the compositor
+   (transform + opacity only). Spring-like easing matches the
+   design-system `ease-spring` token used elsewhere.
+   ============================================================ */
+.reveal {
+    opacity: 0;
+    transform: translate3d(0, var(--reveal-y, 16px), 0);
+    transition: opacity .55s cubic-bezier(.22, 1, .36, 1),
+                transform .55s cubic-bezier(.22, 1, .36, 1);
+    will-change: opacity, transform;
+}
+.reveal.is-visible {
+    opacity: 1;
+    /* `none` (not translate3d(0,0,0)) so no containing block lingers to trap
+       position:fixed descendants once the reveal has settled. */
+    transform: none;
+    will-change: auto;
+}
+
+/* Route/page transition: a quick fade + subtle rise, keyed on pathname. */
+@keyframes pageIn {
+    0% { opacity: 0; transform: translate3d(0, 8px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.page-transition {
+    /* `backwards` (not `both`): applies the start frame before play, but does
+       NOT retain a transform after — otherwise this wrapper would become a
+       containing block and break full-screen position:fixed overlays/modals
+       rendered by the routed page. */
+    animation: pageIn .32s cubic-bezier(.22, 1, .36, 1) backwards;
+}
+
+/* Tactile "pop" for state-change feedback (cart badge, wishlist heart). */
+@keyframes pop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.35); }
+    100% { transform: scale(1); }
+}
+.animate-pop { animation: pop .35s cubic-bezier(.22, 1, .36, 1); }
+
+/* ============================================================
+   Respect users who prefer reduced motion (WCAG 2.3.3 / best practice).
+   Neutralises smooth scrolling, carousel/skeleton animations and the
+   decorative transitions so motion-sensitive users aren't affected.
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

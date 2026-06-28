@@ -63,7 +63,7 @@ const UpdatePassword = () => {
             <main className="w-full mt-12 sm:pt-20 sm:mt-0">
 
                 {/* <!-- row --> */}
-                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-lg">
+                <div className="flex sm:w-4/6 sm:mt-4 m-auto mb-7 bg-white shadow-soft-lg rounded-xl overflow-hidden animate-fade-in">
 
                     <FormSidebar
                         title="Looks like you want to update password!"
@@ -73,7 +73,7 @@ const UpdatePassword = () => {
                     {/* <!-- signup column --> */}
                     <div className="flex-1 overflow-hidden">
 
-                        <h2 className="text-center text-2xl font-medium mt-6 text-gray-800">Update Password</h2>
+                        <h2 className="text-center text-2xl font-display font-semibold mt-6 text-ink">Update Password</h2>
                         {/* <!-- personal info procedure container --> */}
                         <form
                             onSubmit={updatePasswordSubmitHandler}
@@ -89,6 +89,7 @@ const UpdatePassword = () => {
                                         label="Current Password"
                                         type="password"
                                         name="oldPassword"
+                                        autoComplete="current-password"
                                         value={oldPassword}
                                         onChange={(e) => setOldPassword(e.target.value)}
                                         required
@@ -98,6 +99,7 @@ const UpdatePassword = () => {
                                         label="New Password"
                                         type="password"
                                         name="newPassword"
+                                        autoComplete="new-password"
                                         value={newPassword}
                                         onChange={(e) => setNewPassword(e.target.value)}
                                         required
@@ -107,6 +109,7 @@ const UpdatePassword = () => {
                                         label="Confirm New Password"
                                         type="password"
                                         name="confirmPassword"
+                                        autoComplete="new-password"
                                         value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}
                                         required
@@ -114,8 +117,8 @@ const UpdatePassword = () => {
 
                                 </div>
                                 {/* <!-- input container column --> */}
-                                <button type="submit" className="text-white py-3 w-full bg-primary-orange shadow hover:shadow-lg rounded-sm font-medium">Update</button>
-                                <Link className="hover:bg-gray-50 text-primary-blue text-center py-3 w-full shadow border rounded-sm font-medium mb-8" to="/account">Cancel</Link>
+                                <button type="submit" className="text-white py-3 w-full bg-accent-gradient rounded-md font-medium shadow-accent-glow hover:brightness-105 transition">Update</button>
+                                <Link className="text-brand-600 text-center py-3 w-full rounded-md font-medium ring-1 ring-surface-border hover:bg-surface-muted transition mb-8" to="/account">Cancel</Link>
                             </div>
 
                         </form>

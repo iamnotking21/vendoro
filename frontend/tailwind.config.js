@@ -814,6 +814,134 @@ module.exports = {
       40: '40',
       50: '50',
     },
+
+    // ============================================================
+    // PREMIUM DESIGN-SYSTEM EXTENSIONS
+    // Merged on top of the base theme above (does NOT replace the
+    // existing keys, so every `primary.*` / gray / etc. class keeps
+    // working). Adds: brand scale, refined neutrals, accent, soft
+    // layered shadows, larger radii, display font + motion presets.
+    // ============================================================
+    extend: {
+      fontFamily: {
+        sans: [
+          'Inter',
+          'Roboto',
+          'ui-sans-serif',
+          'system-ui',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"Segoe UI"',
+          '"Helvetica Neue"',
+          'Arial',
+          'sans-serif',
+        ],
+        display: ['Poppins', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+      colors: {
+        // Brand blue scale (anchored on the iconic 500 = #2874f0)
+        brand: {
+          50: '#eef5ff',
+          100: '#d9e8ff',
+          200: '#bcd7ff',
+          300: '#8ebdff',
+          400: '#5896fb',
+          500: '#2874f0',
+          600: '#1a5fd6',
+          700: '#174dad',
+          800: '#193f87',
+          900: '#172337',
+        },
+        // Warm conversion accent (Buy-now / sale)
+        accent: {
+          50: '#fff6ed',
+          100: '#ffe9d4',
+          200: '#fdcfa8',
+          300: '#fbac71',
+          400: '#f97e38',
+          500: '#fb641b',
+          600: '#ea4d08',
+          700: '#c23a08',
+          800: '#9a300f',
+          900: '#7c2a10',
+        },
+        // Cool neutral UI surfaces (premium off-whites / slate text)
+        surface: {
+          DEFAULT: '#ffffff',
+          muted: '#f6f7f9',
+          subtle: '#eef1f6',
+          border: '#e6e9ef',
+        },
+        ink: {
+          DEFAULT: '#1c2331',
+          soft: '#3c4658',
+          muted: '#6b7385',
+          // Darkened from #9aa1b1 (2.59:1) to meet WCAG 1.4.3 / 1.4.11
+          // (now ~4.55:1 on white). `faint` is only used on light surfaces.
+          faint: '#6e7689',
+        },
+      },
+      boxShadow: {
+        card: '0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)',
+        'card-hover': '0 18px 38px -16px rgba(16,24,40,0.22), 0 4px 10px -4px rgba(16,24,40,0.10)',
+        soft: '0 2px 12px rgba(16,24,40,0.08)',
+        'soft-lg': '0 10px 30px -8px rgba(16,24,40,0.14)',
+        header: '0 2px 14px rgba(15,23,42,0.14)',
+        focus: '0 0 0 3px rgba(40,116,240,0.30)',
+        'accent-glow': '0 8px 20px -6px rgba(251,100,27,0.45)',
+        'brand-glow': '0 8px 20px -6px rgba(40,116,240,0.45)',
+      },
+      borderRadius: {
+        '4xl': '1.75rem',
+        '5xl': '2.25rem',
+      },
+      backgroundImage: {
+        'brand-gradient': 'linear-gradient(135deg, #2874f0 0%, #1a5fd6 100%)',
+        'accent-gradient': 'linear-gradient(135deg, #fb641b 0%, #ff9f00 100%)',
+        'dark-gradient': 'linear-gradient(180deg, #172337 0%, #0f1828 100%)',
+        'shine': 'linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent)',
+      },
+      keyframes: {
+        fadeIn: {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
+        },
+        slideUp: {
+          '0%': { opacity: '0', transform: 'translateY(14px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        slideDown: {
+          '0%': { opacity: '0', transform: 'translateY(-10px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        scaleIn: {
+          '0%': { opacity: '0', transform: 'scale(.96)' },
+          '100%': { opacity: '1', transform: 'scale(1)' },
+        },
+        shimmer: {
+          '100%': { transform: 'translateX(100%)' },
+        },
+        floaty: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-6px)' },
+        },
+      },
+      animation: {
+        'fade-in': 'fadeIn .4s ease-out both',
+        'slide-up': 'slideUp .45s cubic-bezier(.22,1,.36,1) both',
+        'slide-down': 'slideDown .25s ease-out both',
+        'scale-in': 'scaleIn .22s ease-out both',
+        shimmer: 'shimmer 1.6s infinite',
+        floaty: 'floaty 4s ease-in-out infinite',
+      },
+      transitionTimingFunction: {
+        'spring': 'cubic-bezier(.22,1,.36,1)',
+      },
+      zIndex: {
+        60: '60',
+        100: '100',
+      },
+    },
   },
   plugins: [],
 }

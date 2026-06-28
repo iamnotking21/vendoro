@@ -1,4 +1,4 @@
-import { ADD_TO_CART, EMPTY_CART, REMOVE_FROM_CART, SAVE_SHIPPING_INFO } from "../constants/cartConstants";
+import { ADD_TO_CART, EMPTY_CART, REMOVE_FROM_CART, SAVE_SHIPPING_INFO, SET_CART } from "../constants/cartConstants";
 
 export const cartReducer = (state = { cartItems: [], shippingInfo: {} }, { type, payload }) => {
     switch (type) {
@@ -23,6 +23,12 @@ export const cartReducer = (state = { cartItems: [], shippingInfo: {} }, { type,
             return {
                 ...state,
                 cartItems: state.cartItems.filter((el) => el.product !== payload)
+            }
+        case SET_CART:
+            // Hard-replace the cart from the authoritative server response.
+            return {
+                ...state,
+                cartItems: payload,
             }
         case EMPTY_CART:
             return {

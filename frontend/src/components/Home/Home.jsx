@@ -7,6 +7,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { clearErrors, getSliderProducts } from '../../actions/productAction';
 import { useSnackbar } from 'notistack';
 import MetaData from '../Layouts/MetaData';
+import Reveal from '../Layouts/Reveal';
 
 const Home = () => {
 
@@ -29,12 +30,12 @@ const Home = () => {
       <Categories />
       <main className="flex flex-col gap-3 px-2 mt-16 sm:mt-2">
         <Banner />
-        <DealSlider title={"Discounts for You"} />
-        {!loading && <ProductSlider title={"Suggested for You"} tagline={"Based on Your Activity"} />}
-        <DealSlider title={"Top Brands, Best Price"} />
-        {!loading && <ProductSlider title={"You May Also Like..."} tagline={"Based on Your Interest"} />}
-        <DealSlider title={"Top Offers On"} />
-        {!loading && <ProductSlider title={"Don't Miss These!"} tagline={"Inspired by your order"} />}
+        <Reveal><DealSlider title={"Discounts for You"} /></Reveal>
+        {!loading && <Reveal><ProductSlider title={"Suggested for You"} tagline={"Based on Your Activity"} /></Reveal>}
+        <Reveal><DealSlider title={"Top Brands, Best Price"} /></Reveal>
+        {!loading && <Reveal><ProductSlider title={"You May Also Like..."} tagline={"Based on Your Interest"} /></Reveal>}
+        <Reveal><DealSlider title={"Top Offers On"} /></Reveal>
+        {!loading && <Reveal><ProductSlider title={"Don't Miss These!"} tagline={"Inspired by your order"} /></Reveal>}
       </main>
     </>
   );

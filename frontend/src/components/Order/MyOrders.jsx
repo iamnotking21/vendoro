@@ -118,20 +118,20 @@ const MyOrders = () => {
                     <div className="hidden sm:flex flex-col w-1/5 px-1">
 
                         {/* <!-- nav tiles --> */}
-                        <div className="flex flex-col bg-white rounded-sm shadow">
+                        <div className="flex flex-col bg-white rounded-xl shadow-card overflow-hidden">
 
                             {/* <!-- filters header --> */}
-                            <div className="flex items-center justify-between gap-5 px-4 py-2 border-b">
-                                <p className="text-lg font-medium">Filters</p>
-                                <span onClick={clearFilters} className="text-blue-600 font-medium text-sm uppercase cursor-pointer hover:text-blue-700">clear all</span>
+                            <div className="flex items-center justify-between gap-5 px-4 py-3 border-b border-surface-border">
+                                <p className="text-lg font-display font-semibold text-ink">Filters</p>
+                                <button type="button" onClick={clearFilters} className="text-brand-500 font-medium text-sm uppercase cursor-pointer hover:text-brand-700 transition-colors">clear all</button>
                             </div>
 
                             {/* <!-- order status checkboxes --> */}
                             <div className="flex flex-col py-3 text-sm">
-                                <span className="font-medium px-4">ORDER STATUS</span>
+                                <span className="font-semibold text-ink-soft px-4 tracking-wide">ORDER STATUS</span>
 
                                 {/* <!-- checkboxes --> */}
-                                <div className="flex flex-col gap-3 px-4 mt-1 pb-3 border-b">
+                                <div className="flex flex-col gap-3 px-4 mt-1 pb-3 border-b border-surface-border">
                                     <FormControl>
                                         <RadioGroup
                                             aria-labelledby="orderstatus-radio-buttons-group"
@@ -152,7 +152,7 @@ const MyOrders = () => {
 
                             {/* <!-- order time checkboxes --> */}
                             <div className="flex flex-col pb-2 text-sm">
-                                <span className="font-medium px-4">ORDER TIME</span>
+                                <span className="font-semibold text-ink-soft px-4 tracking-wide">ORDER TIME</span>
 
                                 {/* <!-- checkboxes --> */}
                                 <div className="flex flex-col gap-3 mt-1 px-4 pb-3">
@@ -187,9 +187,9 @@ const MyOrders = () => {
                             <div className="flex flex-col gap-3 sm:mr-4 overflow-hidden">
 
                                 {/* <!-- searchbar --> */}
-                                <form onSubmit={searchOrders} className="flex items-center justify-between mx-1 sm:mx-0 sm:w-10/12 bg-white border rounded hover:shadow">
-                                    <input value={search} onChange={(e) => setSearch(e.target.value)} type="search" name="search" placeholder="Search your orders here" className="p-2 text-sm outline-none flex-1 rounded-l" />
-                                    <button type="submit" className="h-full text-sm px-1 sm:px-4 py-2.5 text-white bg-primary-blue hover:bg-blue-600 rounded-r flex items-center gap-1">
+                                <form onSubmit={searchOrders} role="search" className="flex items-center justify-between mx-1 sm:mx-0 sm:w-10/12 bg-white border border-surface-border rounded-md shadow-card hover:shadow-soft focus-within:shadow-brand-glow transition overflow-hidden">
+                                    <input value={search} onChange={(e) => setSearch(e.target.value)} type="search" name="search" aria-label="Search your orders" placeholder="Search your orders here" className="px-3 py-2.5 text-sm outline-none flex-1 rounded-l-md text-ink placeholder:text-ink-faint" />
+                                    <button type="submit" className="h-full text-sm px-3 sm:px-5 py-2.5 text-white bg-brand-gradient hover:opacity-95 rounded-r-md flex items-center gap-1 font-medium transition">
                                         <SearchIcon sx={{ fontSize: "22px" }} />
                                         Search Orders
                                     </button>
@@ -197,10 +197,10 @@ const MyOrders = () => {
                                 {/* <!-- searchbar --> */}
 
                                 {orders && filteredOrders.length === 0 && (
-                                    <div className="flex items-center flex-col gap-2 p-8 bg-white">
+                                    <div className="flex items-center flex-col gap-2 p-10 bg-white rounded-xl shadow-card animate-fade-in">
                                         <img draggable="false" src="https://rukminim1.flixcart.com/www/100/100/promos/23/08/2020/c5f14d2a-2431-4a36-b6cb-8b5b5e283d4f.png" alt="Empty Orders" />
-                                        <span className="text-lg font-medium">Sorry, no results found</span>
-                                        <p>Edit search or clear all filters</p>
+                                        <span className="text-lg font-display font-semibold text-ink mt-2">Sorry, no results found</span>
+                                        <p className="text-ink-muted text-sm">Edit search or clear all filters</p>
                                     </div>
                                 )}
 

@@ -17,9 +17,10 @@ const Searchbar = () => {
     }
 
     return (
-        <form onSubmit={handleSubmit} className="w-full sm:w-9/12 px-1 sm:px-4 py-1.5 flex justify-between items-center shadow-md bg-white rounded-sm overflow-hidden">
-            <input value={keyword} onChange={(e) => setKeyword(e.target.value)} className="text-sm flex-1 outline-none border-none placeholder-gray-500" type="text" placeholder="Search for products, brands and more" />
-            <button type="submit" className="text-primary-blue"><SearchIcon /></button>
+        <form onSubmit={handleSubmit} role="search" className="w-full sm:w-9/12 pl-3 pr-1.5 py-1.5 flex justify-between items-center bg-white rounded-lg shadow-soft ring-1 ring-transparent focus-within:ring-brand-300 focus-within:shadow-md transition-all duration-200 overflow-hidden group">
+            <span className="text-ink-faint group-focus-within:text-brand-500 transition-colors mr-2 hidden sm:flex" aria-hidden="true"><SearchIcon sx={{ fontSize: "20px" }} /></span>
+            <input value={keyword} onChange={(e) => setKeyword(e.target.value)} className="text-sm flex-1 outline-none border-none bg-transparent placeholder-ink-faint text-ink" type="text" name="searchInput" aria-label="Search for products, brands and more" placeholder="Search for products, brands and more" />
+            <button type="submit" aria-label="Search" className="flex items-center justify-center text-white bg-brand-gradient rounded-md px-3 py-1.5 shadow-sm transition-all duration-200 hover:brightness-105 active:scale-95"><SearchIcon sx={{ fontSize: "20px" }} /></button>
         </form>
     );
 };

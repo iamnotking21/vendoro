@@ -1,22 +1,29 @@
 .slick-arrow.slick-prev,
 .slick-arrow.slick-next {
-    width: 47px;
-    height: 104px;
+    width: 44px;
+    height: 88px;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 8px 12px rgba(0,0,0,.2);
-    background: #fcfcfc;
-    color: #000;
+    box-shadow: 0 10px 24px rgba(16, 24, 40, 0.18);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(6px);
+    color: #1c2331;
     z-index: 1;
+    transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+.slick-arrow.slick-prev:hover,
+.slick-arrow.slick-next:hover {
+    background: #2874f0;
+    color: #fff;
 }
 .slick-prev {
     left: 0;
-    border-radius: 0 5px 5px 0;
+    border-radius: 0 10px 10px 0;
 }
 .slick-next {
     right: 0;
-    border-radius: 5px 0 0 5px;
+    border-radius: 10px 0 0 10px;
 }
 .slick-prev::before,
 .slick-next::before {

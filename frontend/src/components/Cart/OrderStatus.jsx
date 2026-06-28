@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import { emptyCart } from '../../actions/cartAction';
 import { clearErrors, getPaymentStatus, newOrder } from '../../actions/orderAction';
+import { removeCoupon } from '../../actions/couponAction';
 import Loader from '../Layouts/Loader';
 
 const OrderStatus = () => {
@@ -14,16 +15,21 @@ const OrderStatus = () => {
     const params = useParams();
 
     const { shippingInfo, cartItems } = useSelector((state) => state.cart);
+    const { coupon } = useSelector((state) => state.coupon);
 
     const { loading, txn, error } = useSelector((state) => state.paymentStatus);
     const { loading: orderLoading, order, error: orderError } = useSelector((state) => state.newOrder);
 
-    const totalPrice = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const subtotal = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const discount = coupon ? coupon.discountAmount : 0;
+    const totalPrice = Math.max(0, subtotal - discount);
 
     const orderData = {
         shippingInfo,
         orderItems: cartItems,
         totalPrice,
+        // The server re-validates and recomputes the discount; this is only a hint.
+        couponCode: coupon ? coupon.code : undefined,
     }
 
     useEffect(() => {
@@ -53,6 +59,7 @@ const OrderStatus = () => {
             if (order) {
                 enqueueSnackbar("Order Placed", { variant: "success" });
                 dispatch(emptyCart());
+                dispatch(removeCoupon());
                 navigate("/orders/success");
             } else {
                 navigate("/orders");

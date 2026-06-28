@@ -36,6 +36,8 @@ import {
     ALL_USERS_SUCCESS,
     ALL_USERS_REQUEST,
 } from '../constants/userConstants';
+import { EMPTY_CART } from '../constants/cartConstants';
+import { syncCartAfterAuth, fetchCart } from './cartAction';
 import axios from 'axios';
 
 // Login User
@@ -60,6 +62,9 @@ export const loginUser = (email, password) => async (dispatch) => {
             type: LOGIN_USER_SUCCESS,
             payload: data.user,
         });
+
+        // Merge the guest cart into the server cart, then load the server cart.
+        await dispatch(syncCartAfterAuth());
 
     } catch (error) {
         dispatch({
@@ -92,6 +97,9 @@ export const registerUser = (userData) => async (dispatch) => {
             payload: data.user,
         });
 
+        // Merge the guest cart into the new account's server cart.
+        await dispatch(syncCartAfterAuth());
+
     } catch (error) {
         dispatch({
             type: REGISTER_USER_FAIL,
@@ -113,6 +121,9 @@ export const loadUser = () => async (dispatch) => {
             payload: data.user,
         });
 
+        // Already-authenticated reload: load the server cart into Redux.
+        await dispatch(fetchCart());
+
     } catch (error) {
         dispatch({
             type: LOAD_USER_FAIL,
@@ -126,6 +137,8 @@ export const logoutUser = () => async (dispatch) => {
     try {
         await axios.get('/api/v1/logout');
         dispatch({ type: LOGOUT_USER_SUCCESS });
+        // Clear the in-memory cart mirror so the next guest session starts clean.
+        dispatch({ type: EMPTY_CART });
     } catch (error) {
         dispatch({
             type: LOGOUT_USER_FAIL,

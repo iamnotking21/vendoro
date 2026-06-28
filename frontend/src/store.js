@@ -1,4 +1,4 @@
-import { createStore, combineReducers, applyMiddleware } from 'redux';
+import { createStore, combineReducers, applyMiddleware, compose } from 'redux';
 import thunk from 'redux-thunk';
 import { composeWithDevTools } from 'redux-devtools-extension';
 import { forgotPasswordReducer, profileReducer, userReducer, allUsersReducer, userDetailsReducer } from './reducers/userReducer';
@@ -7,6 +7,8 @@ import { cartReducer } from './reducers/cartReducer';
 import { saveForLaterReducer } from './reducers/saveForLaterReducer';
 import { allOrdersReducer, myOrdersReducer, newOrderReducer, orderDetailsReducer, orderReducer, paymentStatusReducer } from './reducers/orderReducer';
 import { wishlistReducer } from './reducers/wishlistReducer';
+import { addressReducer } from './reducers/addressReducer';
+import { couponReducer } from './reducers/couponReducer';
 
 const reducer = combineReducers({
     user: userReducer,
@@ -30,6 +32,8 @@ const reducer = combineReducers({
     reviews: productReviewsReducer,
     review: reviewReducer,
     wishlist: wishlistReducer,
+    address: addressReducer,
+    coupon: couponReducer,
 });
 
 let initialState = {
@@ -55,10 +59,13 @@ let initialState = {
 
 const middleware = [thunk];
 
+const composeEnhancers =
+    process.env.NODE_ENV !== 'production' ? composeWithDevTools : compose;
+
 const store = createStore(
     reducer,
     initialState,
-    composeWithDevTools(applyMiddleware(...middleware))
+    composeEnhancers(applyMiddleware(...middleware))
 );
 
 export default store;

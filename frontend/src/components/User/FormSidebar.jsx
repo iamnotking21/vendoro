@@ -1,9 +1,9 @@
 
 const FormSidebar = ({ title, tag }) => {
     return (
-        <div className="loginSidebar bg-primary-blue px-9 py-10 hidden sm:flex flex-col gap-4 w-2/5">
-            <h1 className="font-medium text-white text-3xl">{title}</h1>
-            <p className="text-gray-200 text-lg pr-2">{tag}</p>
+        <div className="loginSidebar bg-brand-600 px-9 py-12 hidden sm:flex flex-col gap-4 w-2/5 rounded-l-xl">
+            <h1 className="font-display font-semibold text-white text-3xl leading-tight">{title}</h1>
+            <p className="text-brand-100 text-lg pr-2 leading-relaxed">{tag}</p>
         </div>
     )
 }

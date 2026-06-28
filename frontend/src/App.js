@@ -1,52 +1,52 @@
 import WebFont from 'webfontloader';
 import Footer from './components/Layouts/Footer/Footer';
 import Header from './components/Layouts/Header/Header';
-import Login from './components/User/Login';
-import Register from './components/User/Register';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { loadUser } from './actions/userAction';
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { useDispatch } from 'react-redux';
-import UpdateProfile from './components/User/UpdateProfile';
-import UpdatePassword from './components/User/UpdatePassword';
-import ForgotPassword from './components/User/ForgotPassword';
-import ResetPassword from './components/User/ResetPassword';
-import Account from './components/User/Account';
 import ProtectedRoute from './Routes/ProtectedRoute';
 import Home from './components/Home/Home';
-import ProductDetails from './components/ProductDetails/ProductDetails';
-import Products from './components/Products/Products';
-import Cart from './components/Cart/Cart';
-import Shipping from './components/Cart/Shipping';
-import OrderConfirm from './components/Cart/OrderConfirm';
-import Payment from './components/Cart/Payment';
-import OrderStatus from './components/Cart/OrderStatus';
-import OrderSuccess from './components/Cart/OrderSuccess';
-import MyOrders from './components/Order/MyOrders';
-import OrderDetails from './components/Order/OrderDetails';
-import Dashboard from './components/Admin/Dashboard';
-import MainData from './components/Admin/MainData';
-import OrderTable from './components/Admin/OrderTable';
-import UpdateOrder from './components/Admin/UpdateOrder';
-import ProductTable from './components/Admin/ProductTable';
-import NewProduct from './components/Admin/NewProduct';
-import UpdateProduct from './components/Admin/UpdateProduct';
-import UserTable from './components/Admin/UserTable';
-import UpdateUser from './components/Admin/UpdateUser';
-import ReviewsTable from './components/Admin/ReviewsTable';
-import Wishlist from './components/Wishlist/Wishlist';
-import NotFound from './components/NotFound';
+import Loader from './components/Layouts/Loader';
+
+// Route-level code splitting: everything except the landing route (Home)
+// and the always-mounted Header/Footer is lazy-loaded so heavy, rarely-used
+// chunks (admin charts/data-grid, product details, cart/checkout flow) are
+// no longer shipped in the initial bundle.
+const Login = lazy(() => import('./components/User/Login'));
+const Register = lazy(() => import('./components/User/Register'));
+const UpdateProfile = lazy(() => import('./components/User/UpdateProfile'));
+const UpdatePassword = lazy(() => import('./components/User/UpdatePassword'));
+const ForgotPassword = lazy(() => import('./components/User/ForgotPassword'));
+const ResetPassword = lazy(() => import('./components/User/ResetPassword'));
+const Account = lazy(() => import('./components/User/Account'));
+const ProductDetails = lazy(() => import('./components/ProductDetails/ProductDetails'));
+const Products = lazy(() => import('./components/Products/Products'));
+const Cart = lazy(() => import('./components/Cart/Cart'));
+const Shipping = lazy(() => import('./components/Cart/Shipping'));
+const OrderConfirm = lazy(() => import('./components/Cart/OrderConfirm'));
+const Payment = lazy(() => import('./components/Cart/Payment'));
+const OrderStatus = lazy(() => import('./components/Cart/OrderStatus'));
+const OrderSuccess = lazy(() => import('./components/Cart/OrderSuccess'));
+const MyOrders = lazy(() => import('./components/Order/MyOrders'));
+const OrderDetails = lazy(() => import('./components/Order/OrderDetails'));
+const Dashboard = lazy(() => import('./components/Admin/Dashboard'));
+const MainData = lazy(() => import('./components/Admin/MainData'));
+const OrderTable = lazy(() => import('./components/Admin/OrderTable'));
+const UpdateOrder = lazy(() => import('./components/Admin/UpdateOrder'));
+const ProductTable = lazy(() => import('./components/Admin/ProductTable'));
+const NewProduct = lazy(() => import('./components/Admin/NewProduct'));
+const UpdateProduct = lazy(() => import('./components/Admin/UpdateProduct'));
+const UserTable = lazy(() => import('./components/Admin/UserTable'));
+const UpdateUser = lazy(() => import('./components/Admin/UpdateUser'));
+const ReviewsTable = lazy(() => import('./components/Admin/ReviewsTable'));
+const Wishlist = lazy(() => import('./components/Wishlist/Wishlist'));
+const NotFound = lazy(() => import('./components/NotFound'));
 
 function App() {
 
   const dispatch = useDispatch();
   const { pathname } = useLocation();
-  // const [stripeApiKey, setStripeApiKey] = useState("");
-
-  // async function getStripeApiKey() {
-  //   const { data } = await axios.get('/api/v1/stripeapikey');
-  //   setStripeApiKey(data.stripeApiKey);
-  // }
 
   useEffect(() => {
     WebFont.load({
@@ -54,11 +54,10 @@ function App() {
         families: ["Roboto:300,400,500,600,700"]
       },
     });
-  });
+  }, []);
 
   useEffect(() => {
     dispatch(loadUser());
-    // getStripeApiKey();
   }, [dispatch]);
 
   // always scroll to top on route/path change
@@ -70,17 +69,30 @@ function App() {
     });
   }, [pathname])
 
-  // disable right click
-  window.addEventListener("contextmenu", (e) => e.preventDefault());
-  window.addEventListener("keydown", (e) => {
-    if (e.keyCode == 123) e.preventDefault();
-    if (e.ctrlKey && e.shiftKey && e.keyCode === 73) e.preventDefault();
-    if (e.ctrlKey && e.shiftKey && e.keyCode === 74) e.preventDefault();
-  });
-  
+  // disable right click & devtools shortcuts (registered once, with cleanup)
+  useEffect(() => {
+    const handleContextMenu = (e) => e.preventDefault();
+    const handleKeyDown = (e) => {
+      if (e.keyCode === 123) e.preventDefault();
+      if (e.ctrlKey && e.shiftKey && e.keyCode === 73) e.preventDefault();
+      if (e.ctrlKey && e.shiftKey && e.keyCode === 74) e.preventDefault();
+    };
+    window.addEventListener("contextmenu", handleContextMenu);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("contextmenu", handleContextMenu);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
   return (
     <>
       <Header />
+      <Suspense fallback={<Loader />}>
+      {/* Keyed on pathname so each navigation replays a quick fade+rise
+          entrance (see `.page-transition` in index.css). Enter-only keeps it
+          dependency-free; reduced-motion users get an instant cut. */}
+      <div key={pathname} className="page-transition">
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
@@ -240,6 +252,8 @@ function App() {
         <Route path="*" element={<NotFound />}></Route>
 
       </Routes>
+      </div>
+      </Suspense>
       <Footer />
     </>
   );

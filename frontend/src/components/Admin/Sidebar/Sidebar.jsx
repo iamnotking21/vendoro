@@ -1,3 +1,4 @@
+import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EqualizerIcon from '@mui/icons-material/Equalizer';
 import ShoppingBagIcon from '@mui/icons-material/ShoppingBag';
@@ -81,32 +82,32 @@ const Sidebar = ({ activeTab, setToggleSidebar }) => {
                     <span className="font-medium text-lg">{user.name}</span>
                     <span className="text-gray-300 text-sm">{user.email}</span>
                 </div>
-                <button onClick={()=>setToggleSidebar(false)} className="sm:hidden bg-gray-800 ml-auto rounded-full w-10 h-10 flex items-center justify-center">
+                <button onClick={()=>setToggleSidebar(false)} aria-label="Close menu" className="sm:hidden bg-gray-800 ml-auto rounded-full w-10 h-10 flex items-center justify-center">
                     <CloseIcon/>
                 </button>
             </div>
 
-            <div className="flex flex-col w-full gap-0 my-8">
+            <nav className="flex flex-col w-full gap-0 my-8" aria-label="Admin navigation">
                 {navMenu.map((item, index) => {
                     const { icon, label, ref } = item;
                     return (
-                        <>
+                        <React.Fragment key={index}>
                             {label === "Logout" ? (
                                 <button onClick={handleLogout} className="hover:bg-gray-700 flex gap-3 items-center py-3 px-4 font-medium">
-                                    <span>{icon}</span>
+                                    <span aria-hidden="true">{icon}</span>
                                     <span>{label}</span>
                                 </button>
                             ) : (
                                 <Link to={ref} className={`${activeTab === index ? "bg-gray-700" : "hover:bg-gray-700"} flex gap-3 items-center py-3 px-4 font-medium`}>
-                                    <span>{icon}</span>
+                                    <span aria-hidden="true">{icon}</span>
                                     <span>{label}</span>
                                 </Link>
                             )}
-                        </>
+                        </React.Fragment>
                     )
                 }
                 )}
-            </div>
+            </nav>
 
             <div className="flex flex-col gap-1 bg-gray-700 p-3 rounded-lg shadow-lg mb-6 mt-28 mx-3.5 overflow-hidden">
                 <h5>Developed with ❤️ by:</h5>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { forwardRef } from 'react';
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import OfflineBoltIcon from '@mui/icons-material/OfflineBolt';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
@@ -15,13 +15,15 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useSnackbar } from 'notistack';
 import { logoutUser } from '../../../actions/userAction';
 
-const PrimaryDropDownMenu = ({ setTogglePrimaryDropDown, user }) => {
+const PrimaryDropDownMenu = forwardRef(({ setTogglePrimaryDropDown, user }, ref) => {
 
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const { enqueueSnackbar } = useSnackbar();
 
     const { wishlistItems } = useSelector((state) => state.wishlist);
+
+    const closeMenu = () => setTogglePrimaryDropDown(false);
 
     const handleLogout = () => {
         dispatch(logoutUser());
@@ -74,17 +76,17 @@ const PrimaryDropDownMenu = ({ setTogglePrimaryDropDown, user }) => {
     ]
 
     return (
-        <div className="absolute w-60 -left-24 ml-2 top-9 bg-white shadow-2xl rounded flex-col text-sm">
+        <div ref={ref} className="absolute w-64 -left-24 ml-2 top-10 bg-white shadow-soft-lg ring-1 ring-surface-border rounded-xl flex-col text-sm overflow-hidden animate-slide-down z-50">
 
             {user.role === "admin" &&
-                <Link className="pl-3 py-3.5 border-b flex gap-3 items-center hover:bg-gray-50 rounded-t" to="/admin/dashboard">
-                    <span className="text-primary-blue"><DashboardIcon sx={{ fontSize: "18px" }} /></span>
+                <Link onClick={closeMenu} className="px-4 py-3 border-b border-surface-border flex gap-3 items-center text-ink-soft hover:bg-brand-50 hover:text-brand-700 transition-colors" to="/admin/dashboard">
+                    <span className="text-brand-500" aria-hidden="true"><DashboardIcon sx={{ fontSize: "18px" }} /></span>
                     Admin Dashboard
                 </Link>
             }
 
-            <Link className="pl-3 py-3.5 border-b flex gap-3 items-center hover:bg-gray-50 rounded-t" to="/account">
-                <span className="text-primary-blue"><AccountCircleIcon sx={{ fontSize: "18px" }} /></span>
+            <Link onClick={closeMenu} className="px-4 py-3 border-b border-surface-border flex gap-3 items-center text-ink-soft hover:bg-brand-50 hover:text-brand-700 transition-colors" to="/account">
+                <span className="text-brand-500" aria-hidden="true"><AccountCircleIcon sx={{ fontSize: "18px" }} /></span>
                 My Profile
             </Link>
 
@@ -92,35 +94,37 @@ const PrimaryDropDownMenu = ({ setTogglePrimaryDropDown, user }) => {
                 const { title, icon, redirect } = item;
 
                 return (
-                    <>
+                    <React.Fragment key={i}>
                         {title === "Wishlist" ? (
-                            <Link className="pl-3 py-3.5 border-b flex gap-3 items-center hover:bg-gray-50" to={redirect} key={i}>
-                                <span className="text-primary-blue">{icon}</span>
+                            <Link onClick={closeMenu} className="px-4 py-3 border-b border-surface-border flex gap-3 items-center text-ink-soft hover:bg-brand-50 hover:text-brand-700 transition-colors" to={redirect}>
+                                <span className="text-brand-500" aria-hidden="true">{icon}</span>
                                 {title}
-                                <span className="ml-auto mr-3 bg-gray-100 p-0.5 px-2 text-gray-600 rounded">
+                                <span className="ml-auto bg-brand-50 px-2 py-0.5 text-brand-700 font-semibold rounded-full text-xs">
                                     {wishlistItems.length}
                                 </span>
                             </Link>
                         ) : (
-                            <Link className="pl-3 py-3.5 border-b flex gap-3 items-center hover:bg-gray-50" to={redirect} key={i}>
-                                <span className="text-primary-blue">{icon}</span>
+                            <Link onClick={closeMenu} className="px-4 py-3 border-b border-surface-border flex gap-3 items-center text-ink-soft hover:bg-brand-50 hover:text-brand-700 transition-colors" to={redirect}>
+                                <span className="text-brand-500" aria-hidden="true">{icon}</span>
                                 {title}
                             </Link>
                         )}
-                    </>
+                    </React.Fragment>
                 )
             })}
 
-            <div className="pl-3 py-3.5 flex gap-3 items-center hover:bg-gray-50 rounded-b cursor-pointer" onClick={handleLogout} >
-                <span className="text-primary-blue"><PowerSettingsNewIcon sx={{ fontSize: "18px" }} /></span>
+            <button type="button" className="w-full text-left px-4 py-3 flex gap-3 items-center text-ink-soft hover:bg-accent-50 hover:text-accent-700 transition-colors cursor-pointer" onClick={handleLogout} >
+                <span className="text-accent-500" aria-hidden="true"><PowerSettingsNewIcon sx={{ fontSize: "18px" }} /></span>
                 Logout
-            </div>
+            </button>
 
             <div className="absolute right-1/2 -top-2.5">
                 <div className="arrow_down"></div>
             </div>
         </div>
     );
-};
+});
+
+PrimaryDropDownMenu.displayName = 'PrimaryDropDownMenu';
 
 export default PrimaryDropDownMenu;

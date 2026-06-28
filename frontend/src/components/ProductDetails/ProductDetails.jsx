@@ -123,7 +123,7 @@ const ProductDetails = () => {
 
     useEffect(() => {
         dispatch(getSimilarProducts(product?.category));
-    }, [dispatch, product, product.category]);
+    }, [dispatch, product.category]);
 
     return (
         <>
@@ -131,35 +131,35 @@ const ProductDetails = () => {
                 <>
                     <MetaData title={product.name} />
                     <MinCategory />
-                    <main className="mt-12 sm:mt-0">
+                    <main className="mt-12 sm:mt-0 bg-surface-muted pb-8 animate-fade-in">
 
                         {/* <!-- product image & description container --> */}
-                        <div className="w-full flex flex-col sm:flex-row bg-white sm:p-2 relative">
+                        <div className="w-full flex flex-col sm:flex-row bg-white sm:gap-4 sm:p-4 sm:mx-4 sm:my-4 sm:rounded-xl sm:shadow-card relative">
 
                             {/* <!-- image wrapper --> */}
                             <div className="w-full sm:w-2/5 sm:sticky top-16 sm:h-screen">
                                 {/* <!-- imgbox --> */}
-                                <div className="flex flex-col gap-3 m-3">
-                                    <div className="w-full h-full pb-6 border relative">
+                                <div className="flex flex-col gap-4 m-3">
+                                    <div className="w-full h-full pb-8 border border-surface-border rounded-xl bg-white shadow-soft relative overflow-hidden">
                                         <Slider {...settings}>
                                             {product.images && product.images.map((item, i) => (
-                                                <img draggable="false" className="w-full h-96 object-contain" src={item.url} alt={product.name} key={i} />
+                                                <img draggable="false" className="w-full h-96 object-contain p-4" src={item.url} alt={product.name} key={i} loading={i === 0 ? "eager" : "lazy"} fetchpriority={i === 0 ? "high" : "low"} decoding="async" />
                                             ))}
                                         </Slider>
-                                        <div className="absolute top-4 right-4 shadow-lg bg-white w-9 h-9 border flex items-center justify-center rounded-full">
-                                            <span onClick={addToWishlistHandler} className={`${itemInWishlist ? "text-red-500" : "hover:text-red-500 text-gray-300"} cursor-pointer`}><FavoriteIcon sx={{ fontSize: "18px" }} /></span>
+                                        <div className="absolute top-4 right-4 shadow-soft bg-white w-10 h-10 border border-surface-border flex items-center justify-center rounded-full transition hover:shadow-card-hover">
+                                            <button type="button" onClick={addToWishlistHandler} aria-pressed={itemInWishlist} aria-label={itemInWishlist ? "Remove from wishlist" : "Add to wishlist"} className={`${itemInWishlist ? "text-red-500" : "hover:text-red-500 text-ink-faint"} cursor-pointer transition`}><FavoriteIcon sx={{ fontSize: "18px" }} /></button>
                                         </div>
                                     </div>
 
                                     <div className="w-full flex gap-3">
                                         {/* <!-- add to cart btn --> */}
                                         {product.stock > 0 && (
-                                            <button onClick={itemInCart ? goToCart : addToCartHandler} className="p-4 w-1/2 flex items-center justify-center gap-2 text-white bg-primary-yellow rounded-sm shadow hover:shadow-lg">
+                                            <button onClick={itemInCart ? goToCart : addToCartHandler} className="p-4 w-1/2 flex items-center justify-center gap-2 text-white font-medium tracking-wide bg-brand-gradient rounded-md shadow-card hover:shadow-brand-glow transition">
                                                 <ShoppingCartIcon />
                                                 {itemInCart ? "GO TO CART" : "ADD TO CART"}
                                             </button>
                                         )}
-                                        <button onClick={buyNow} disabled={product.stock < 1 ? true : false} className={product.stock < 1 ? "p-4 w-full flex items-center justify-center gap-2 text-white bg-red-600 cursor-not-allowed rounded-sm shadow hover:shadow-lg" : "p-4 w-1/2 flex items-center justify-center gap-2 text-white bg-primary-orange rounded-sm shadow hover:shadow-lg"}>
+                                        <button onClick={buyNow} disabled={product.stock < 1 ? true : false} className={product.stock < 1 ? "p-4 w-full flex items-center justify-center gap-2 text-white font-medium tracking-wide bg-red-600 cursor-not-allowed rounded-md shadow-card" : "p-4 w-1/2 flex items-center justify-center gap-2 text-white font-medium tracking-wide bg-accent-gradient rounded-md shadow-card hover:shadow-accent-glow transition"}>
                                             <FlashOnIcon />
                                             {product.stock < 1 ? "OUT OF STOCK" : "BUY NOW"}
                                         </button>
@@ -177,47 +177,47 @@ const ProductDetails = () => {
                                 {/* <!-- whole product description --> */}
                                 <div className="flex flex-col gap-2 mb-4">
 
-                                    <h2 className="text-xl">{product.name}</h2>
+                                    <h2 className="text-xl font-display font-semibold text-ink">{product.name}</h2>
                                     {/* <!-- rating badge --> */}
-                                    <span className="text-sm text-gray-500 font-medium flex gap-2 items-center">
-                                        <span className="text-xs px-1.5 py-0.5 bg-primary-green rounded-sm text-white flex items-center gap-0.5">{product.ratings && product.ratings.toFixed(1)} <StarIcon sx={{ fontSize: "12px" }} /></span>
+                                    <span className="text-sm text-ink-muted font-medium flex gap-2 items-center">
+                                        <span className="text-xs px-2 py-0.5 bg-primary-green rounded-full text-white font-semibold flex items-center gap-0.5 shadow-soft">{product.ratings && product.ratings.toFixed(1)} <StarIcon sx={{ fontSize: "12px" }} /></span>
                                         <span>{product.numOfReviews} Reviews</span>
                                     </span>
                                     {/* <!-- rating badge --> */}
 
                                     {/* <!-- price desc --> */}
-                                    <span className="text-primary-green text-sm font-medium">Special Price</span>
-                                    <div className="flex items-baseline gap-2 text-3xl font-medium">
-                                        <span className="text-gray-800">₹{product.price?.toLocaleString()}</span>
-                                        <span className="text-base text-gray-500 line-through">₹{product.cuttedPrice?.toLocaleString()}</span>
-                                        <span className="text-base text-primary-green">{getDiscount(product.price, product.cuttedPrice)}%&nbsp;off</span>
+                                    <span className="text-primary-green text-sm font-semibold mt-2">Special Price</span>
+                                    <div className="flex items-baseline gap-3 text-3xl font-bold">
+                                        <span className="text-ink">₹{product.price?.toLocaleString()}</span>
+                                        <span className="text-base font-medium text-ink-faint line-through">₹{product.cuttedPrice?.toLocaleString()}</span>
+                                        <span className="text-base font-semibold text-primary-green">{getDiscount(product.price, product.cuttedPrice)}%&nbsp;off</span>
                                     </div>
                                     {product.stock <= 10 && product.stock > 0 && (
-                                        <span className="text-red-500 text-sm font-medium">Hurry, Only {product.stock} left!</span>
+                                        <span className="text-red-500 text-sm font-semibold">Hurry, Only {product.stock} left!</span>
                                     )}
                                     {/* <!-- price desc --> */}
 
                                     {/* <!-- banks offers --> */}
-                                    <p className="text-md font-medium">Available offers</p>
+                                    <p className="text-base font-semibold text-ink mt-4">Available offers</p>
                                     {Array(3).fill("").map((el, i) => (
-                                        <p className="text-sm flex items-center gap-1" key={i}>
-                                            <span className="text-primary-lightGreen"><LocalOfferIcon sx={{ fontSize: "20px" }} /></span>
-                                            <span className="font-medium ml-2">Bank Offer</span> 15% Instant discount on first Flipkart Pay Later order of 500 and above <Link className="text-primary-blue font-medium" to="/">T&C</Link>
+                                        <p className="text-sm flex items-center gap-1 text-ink-soft" key={i}>
+                                            <span className="text-primary-lightGreen" aria-hidden="true"><LocalOfferIcon sx={{ fontSize: "20px" }} /></span>
+                                            <span className="font-semibold ml-2 text-ink">Bank Offer</span> 15% Instant discount on first Flipkart Pay Later order of 500 and above <Link className="text-brand-500 font-medium hover:text-brand-600" to="/">T&C</Link>
                                         </p>
                                     ))}
                                     {/* <!-- banks offers --> */}
 
                                     {/* <!-- warranty & brand --> */}
-                                    <div className="flex gap-8 mt-2 items-center text-sm">
-                                        <img draggable="false" className="w-20 h-8 p-0.5 border object-contain" src={product.brand?.logo.url} alt={product.brand && product.brand.name} />
-                                        <span>{product.warranty} Year Warranty <Link className="font-medium text-primary-blue" to="/">Know More</Link></span>
+                                    <div className="flex gap-8 mt-4 items-center text-sm text-ink-soft">
+                                        <img draggable="false" className="w-20 h-8 p-0.5 border border-surface-border rounded-md object-contain" src={product.brand?.logo.url} alt={product.brand ? `${product.brand.name} logo` : "Brand logo"} />
+                                        <span>{product.warranty} Year Warranty <Link className="font-medium text-brand-500 hover:text-brand-600" to="/">Know More</Link></span>
                                     </div>
                                     {/* <!-- warranty & brand --> */}
 
                                     {/* <!-- delivery details --> */}
                                     <div className="flex gap-16 mt-4 items-center text-sm font-medium">
-                                        <p className="text-gray-500">Delivery</p>
-                                        <span>Delivery by {getDeliveryDate()}</span>
+                                        <p className="text-ink-muted">Delivery</p>
+                                        <span className="text-ink-soft">Delivery by {getDeliveryDate()}</span>
                                     </div>
                                     {/* <!-- delivery details --> */}
 
@@ -225,9 +225,9 @@ const ProductDetails = () => {
                                     <div className="flex flex-col sm:flex-row justify-between">
                                         {/* <!-- highlights details --> */}
                                         <div className="flex gap-16 mt-4 items-stretch text-sm">
-                                            <p className="text-gray-500 font-medium">Highlights</p>
+                                            <p className="text-ink-muted font-medium">Highlights</p>
 
-                                            <ul className="list-disc flex flex-col gap-2 w-64">
+                                            <ul className="list-disc flex flex-col gap-2 w-64 text-ink-soft marker:text-brand-400">
                                                 {product.highlights?.map((highlight, i) => (
                                                     <li key={i}>
                                                         <p>{highlight}</p>
@@ -239,16 +239,16 @@ const ProductDetails = () => {
 
                                         {/* <!-- services details --> */}
                                         <div className="flex gap-16 mt-4 mr-6 items-stretch text-sm">
-                                            <p className="text-gray-500 font-medium">Services</p>
-                                            <ul className="flex flex-col gap-2">
+                                            <p className="text-ink-muted font-medium">Services</p>
+                                            <ul className="flex flex-col gap-2 text-ink-soft">
                                                 <li>
-                                                    <p className="flex items-center gap-3"><span className="text-primary-blue"><VerifiedUserIcon sx={{ fontSize: "18px" }} /></span> {product.warranty} Year</p>
+                                                    <p className="flex items-center gap-3"><span className="text-brand-500" aria-hidden="true"><VerifiedUserIcon sx={{ fontSize: "18px" }} /></span> {product.warranty} Year</p>
                                                 </li>
                                                 <li>
-                                                    <p className="flex items-center gap-3"><span className="text-primary-blue"><CachedIcon sx={{ fontSize: "18px" }} /></span> 7 Days Replacement Policy</p>
+                                                    <p className="flex items-center gap-3"><span className="text-brand-500" aria-hidden="true"><CachedIcon sx={{ fontSize: "18px" }} /></span> 7 Days Replacement Policy</p>
                                                 </li>
                                                 <li>
-                                                    <p className="flex items-center gap-3"><span className="text-primary-blue"><CurrencyRupeeIcon sx={{ fontSize: "18px" }} /></span> Cash on Delivery available</p>
+                                                    <p className="flex items-center gap-3"><span className="text-brand-500" aria-hidden="true"><CurrencyRupeeIcon sx={{ fontSize: "18px" }} /></span> Cash on Delivery available</p>
                                                 </li>
                                             </ul>
                                         </div>
@@ -258,43 +258,43 @@ const ProductDetails = () => {
 
                                     {/* <!-- seller details --> */}
                                     <div className="flex gap-16 mt-4 items-center text-sm font-medium">
-                                        <p className="text-gray-500">Seller</p>
-                                        <Link className="font-medium text-primary-blue ml-3" to="/">{product.brand && product.brand.name}</Link>
+                                        <p className="text-ink-muted">Seller</p>
+                                        <Link className="font-medium text-brand-500 hover:text-brand-600 ml-3" to="/">{product.brand && product.brand.name}</Link>
                                     </div>
                                     {/* <!-- seller details --> */}
 
                                     {/* <!-- flipkart plus banner --> */}
-                                    <div className="sm:w-1/2 mt-4 border">
+                                    <div className="sm:w-1/2 mt-4 border border-surface-border rounded-xl overflow-hidden shadow-soft">
                                         <img draggable="false" className="w-full h-full object-contain" src="https://rukminim1.flixcart.com/lockin/763/305/images/promotion_banner_v2_active.png" alt="" />
                                     </div>
                                     {/* <!-- flipkart plus banner --> */}
 
                                     {/* <!-- description details --> */}
                                     <div className="flex flex-col sm:flex-row gap-1 sm:gap-14 mt-4 items-stretch text-sm">
-                                        <p className="text-gray-500 font-medium">Description</p>
-                                        <span>{product.description}</span>
+                                        <p className="text-ink-muted font-medium">Description</p>
+                                        <span className="text-ink-soft">{product.description}</span>
                                     </div>
                                     {/* <!-- description details --> */}
 
                                     {/* <!-- border box --> */}
-                                    <div className="w-full mt-6 rounded-sm border flex flex-col">
-                                        <h1 className="px-6 py-4 border-b text-2xl font-medium">Product Description</h1>
+                                    <div className="w-full mt-6 rounded-xl border border-surface-border bg-white shadow-card flex flex-col overflow-hidden">
+                                        <h1 className="px-6 py-4 border-b border-surface-border text-2xl font-display font-semibold text-ink">Product Description</h1>
                                         <div className="p-6">
-                                            <p className="text-sm">{product.description}</p>
+                                            <p className="text-sm text-ink-soft leading-relaxed">{product.description}</p>
                                         </div>
                                     </div>
                                     {/* <!-- border box --> */}
 
                                     {/* <!-- specifications border box --> */}
-                                    <div className="w-full mt-4 pb-4 rounded-sm border flex flex-col">
-                                        <h1 className="px-6 py-4 border-b text-2xl font-medium">Specifications</h1>
-                                        <h1 className="px-6 py-3 text-lg">General</h1>
+                                    <div className="w-full mt-4 pb-4 rounded-xl border border-surface-border bg-white shadow-card flex flex-col overflow-hidden">
+                                        <h1 className="px-6 py-4 border-b border-surface-border text-2xl font-display font-semibold text-ink">Specifications</h1>
+                                        <h1 className="px-6 py-3 text-lg font-medium text-ink">General</h1>
 
                                         {/* <!-- specs list --> */}
                                         {product.specifications?.map((spec, i) => (
-                                            <div className="px-6 py-2 flex items-center text-sm" key={i}>
-                                                <p className="text-gray-500 w-3/12">{spec.title}</p>
-                                                <p className="flex-1">{spec.description}</p>
+                                            <div className="px-6 py-2.5 flex items-center text-sm border-t border-surface-border odd:bg-surface-muted" key={i}>
+                                                <p className="text-ink-muted w-3/12">{spec.title}</p>
+                                                <p className="flex-1 text-ink-soft">{spec.description}</p>
                                             </div>
                                         ))}
                                         {/* <!-- specs list --> */}
@@ -303,10 +303,10 @@ const ProductDetails = () => {
                                     {/* <!-- specifications border box --> */}
 
                                     {/* <!-- reviews border box --> */}
-                                    <div className="w-full mt-4 rounded-sm border flex flex-col">
-                                        <div className="flex justify-between items-center border-b px-6 py-4">
-                                            <h1 className="text-2xl font-medium">Ratings & Reviews</h1>
-                                            <button onClick={handleDialogClose} className="shadow bg-primary-yellow text-white px-4 py-2 rounded-sm hover:shadow-lg">Rate Product</button>
+                                    <div className="w-full mt-4 rounded-xl border border-surface-border bg-white shadow-card flex flex-col overflow-hidden">
+                                        <div className="flex justify-between items-center border-b border-surface-border px-6 py-4">
+                                            <h1 className="text-2xl font-display font-semibold text-ink">Ratings & Reviews</h1>
+                                            <button onClick={handleDialogClose} className="shadow-card bg-accent-gradient text-white font-medium px-4 py-2 rounded-md hover:shadow-accent-glow transition">Rate Product</button>
                                         </div>
 
                                         <Dialog
@@ -334,35 +334,35 @@ const ProductDetails = () => {
                                                 />
                                             </DialogContent>
                                             <DialogActions>
-                                                <button onClick={handleDialogClose} className="py-2 px-6 rounded shadow bg-white border border-red-500 hover:bg-red-100 text-red-600 uppercase">Cancel</button>
-                                                <button onClick={reviewSubmitHandler} className="py-2 px-6 rounded bg-green-600 hover:bg-green-700 text-white shadow uppercase">Submit</button>
+                                                <button onClick={handleDialogClose} className="py-2 px-6 rounded-md shadow-card bg-white border border-red-500 hover:bg-red-100 text-red-600 uppercase transition">Cancel</button>
+                                                <button onClick={reviewSubmitHandler} className="py-2 px-6 rounded-md bg-green-600 hover:bg-green-700 text-white shadow-card uppercase transition">Submit</button>
                                             </DialogActions>
                                         </Dialog>
 
-                                        <div className="flex items-center border-b">
-                                            <h1 className="px-6 py-3 text-3xl font-semibold">{product.ratings && product.ratings.toFixed(1)}<StarIcon /></h1>
-                                            <p className="text-lg text-gray-500">({product.numOfReviews}) Reviews</p>
+                                        <div className="flex items-center gap-2 border-b border-surface-border">
+                                            <h1 className="px-6 py-3 text-3xl font-bold text-ink flex items-center gap-1">{product.ratings && product.ratings.toFixed(1)}<StarIcon className="text-primary-green" /></h1>
+                                            <p className="text-lg text-ink-muted">({product.numOfReviews}) Reviews</p>
                                         </div>
 
                                         {viewAll ?
                                             product.reviews?.map((rev, i) => (
-                                                <div className="flex flex-col gap-2 py-4 px-6 border-b" key={i}>
+                                                <div className="flex flex-col gap-2 py-4 px-6 border-b border-surface-border" key={i}>
                                                     <Rating name="read-only" value={rev.rating} readOnly size="small" precision={0.5} />
-                                                    <p>{rev.comment}</p>
-                                                    <span className="text-sm text-gray-500">by {rev.name}</span>
+                                                    <p className="text-ink-soft">{rev.comment}</p>
+                                                    <span className="text-sm text-ink-muted">by {rev.name}</span>
                                                 </div>
                                             )).reverse()
                                             :
                                             product.reviews?.slice(-3).map((rev, i) => (
-                                                <div className="flex flex-col gap-2 py-4 px-6 border-b" key={i}>
+                                                <div className="flex flex-col gap-2 py-4 px-6 border-b border-surface-border" key={i}>
                                                     <Rating name="read-only" value={rev.rating} readOnly size="small" precision={0.5} />
-                                                    <p>{rev.comment}</p>
-                                                    <span className="text-sm text-gray-500">by {rev.name}</span>
+                                                    <p className="text-ink-soft">{rev.comment}</p>
+                                                    <span className="text-sm text-ink-muted">by {rev.name}</span>
                                                 </div>
                                             )).reverse()
                                         }
                                         {product.reviews?.length > 3 &&
-                                            <button onClick={() => setViewAll(!viewAll)} className="w-1/3 m-2 rounded-sm shadow hover:shadow-lg py-2 bg-primary-blue text-white">{viewAll ? "View Less" : "View All"}</button>
+                                            <button onClick={() => setViewAll(!viewAll)} className="w-1/3 m-2 rounded-md shadow-card hover:shadow-brand-glow py-2 bg-brand-gradient text-white font-medium transition">{viewAll ? "View Less" : "View All"}</button>
                                         }
                                     </div>
                                     {/* <!-- reviews border box --> */}

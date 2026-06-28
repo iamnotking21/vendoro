@@ -122,14 +122,14 @@ const Footer = () => {
     <>
       {!adminRoute && (
         <>
-          <footer className="mt-20 w-full py-1 sm:py-4 px-4 sm:px-12 bg-primary-darkBlue text-white text-xs border-b border-gray-600 flex flex-col sm:flex-row overflow-hidden">
+          <footer className="mt-20 w-full py-1 sm:py-6 px-4 sm:px-12 bg-dark-gradient text-white text-xs border-b border-white/10 flex flex-col sm:flex-row overflow-hidden">
             <div className="w-full sm:w-7/12 flex flex-col sm:flex-row">
 
               {footerLinks.map((el, i) => (
                 <div className="w-full sm:w-1/5 flex flex-col gap-2 my-3 sm:my-6 ml-5" key={i}>
-                  <h2 className="text-primary-grey mb-2 uppercase">{el.title}</h2>
+                  <h2 className="text-primary-grey mb-2 uppercase tracking-wider font-semibold">{el.title}</h2>
                   {el.links.map((item, i) => (
-                    <a href={item.redirect} target="_blank" rel="noreferrer" className="hover:underline" key={i}>{item.name}</a>
+                    <a href="#" onClick={(e) => e.preventDefault()} className="text-gray-300 hover:text-white transition-colors w-fit" key={i}>{item.name}</a>
                   ))}
 
                 </div>
@@ -137,7 +137,7 @@ const Footer = () => {
 
             </div>
 
-            <div className="border-gray-600 h-36 w-1 border-l mr-5 mt-6 hidden sm:block"></div>
+            <div className="border-white/10 h-36 w-1 border-l mr-5 mt-6 hidden sm:block"></div>
             <div className="w-full sm:w-5/12 my-6 mx-5 sm:mx-0 flex flex-col sm:flex-row gap-2 sm:gap-0 justify-between">
               <div className="w-full sm:w-1/2">
                 <h2 className="text-primary-grey">Mail Us:</h2>
@@ -167,21 +167,21 @@ const Footer = () => {
           </footer>
           {/* <!-- footer ends --> */}
 
-          <div className="px-16 py-6 w-full bg-primary-darkBlue hidden sm:flex justify-between items-center text-sm text-white">
-            <a href="https://seller.flipkart.com/sell-online" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+          <div className="px-16 py-6 w-full bg-dark-gradient hidden sm:flex justify-between items-center text-sm text-white">
+            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><WorkIcon sx={{ fontSize: "20px" }} /></span> Sell On Flipkart
             </a>
-            <a href="https://brands.flipkart.com" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><StarsIcon sx={{ fontSize: "20px" }} /></span> Advertise
             </a>
-            <a href="https://www.flipkart.com/the-gift-card-store" rel="noreferrer" target="_blank" className="flex items-center gap-2">
+            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><CardGiftcardIcon sx={{ fontSize: "20px" }} /></span> Gift Cards
             </a>
-            <a href="https://www.flipkart.com/helpcentre" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><HelpIcon sx={{ fontSize: "20px" }} /></span> Help Center
             </a>
 
-            <span>&copy; 2007-{new Date().getFullYear()} Flipkart.com</span>
+            <span className="text-gray-300">&copy; 2007-{new Date().getFullYear()} Flipkart.com</span>
             <img draggable="false" src={paymentMethods} alt="Card Payment" />
           </div>
         </>
