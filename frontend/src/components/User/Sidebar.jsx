@@ -61,8 +61,8 @@ const Sidebar = ({ activeTab }) => {
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
                     <Link to="/account" className={`${activeTab === "profile" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>Profile Information</Link>
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">Manage Addresses</Link>
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">PAN Card Information</Link>
+                    <Link to="/account/addresses" className={`${activeTab === "addresses" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>Manage Addresses</Link>
+                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/account/update">PAN Card Information</Link>
                 </div>
                 {/* <!-- account settings tab --> */}
 
@@ -94,8 +94,8 @@ const Sidebar = ({ activeTab }) => {
                     <p className="flex w-full justify-between font-medium text-ink-soft">MY STUFF</p>
                 </div>
                 <div className="flex flex-col pb-3 border-b text-sm">
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">My Coupons</Link>
-                    <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">My Reviews & Ratings</Link>
+                    <Link to="/account/coupons" className={`${activeTab === "coupons" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>My Coupons</Link>
+                    <Link to="/account/reviews" className={`${activeTab === "reviews" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>My Reviews & Ratings</Link>
                     <Link className="p-3 pl-14 hover:bg-brand-50 hover:text-brand-600" to="/">All Notifications</Link>
                     <Link to="/wishlist" className={`${activeTab === "wishlist" ? "bg-brand-50 text-brand-700 font-medium border-l-4 border-brand-500" : "hover:bg-brand-50 hover:text-brand-600"} p-3 pl-14`}>My Wishlist</Link>
                 </div>

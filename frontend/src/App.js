@@ -20,6 +20,9 @@ const UpdatePassword = lazy(() => import('./components/User/UpdatePassword'));
 const ForgotPassword = lazy(() => import('./components/User/ForgotPassword'));
 const ResetPassword = lazy(() => import('./components/User/ResetPassword'));
 const Account = lazy(() => import('./components/User/Account'));
+const ManageAddress = lazy(() => import('./components/User/ManageAddress'));
+const MyCoupons = lazy(() => import('./components/User/MyCoupons'));
+const MyReviews = lazy(() => import('./components/User/MyReviews'));
 const ProductDetails = lazy(() => import('./components/ProductDetails/ProductDetails'));
 const Products = lazy(() => import('./components/Products/Products'));
 const Cart = lazy(() => import('./components/Cart/Cart'));
@@ -152,6 +155,24 @@ function App() {
         <Route path="/account" element={
           <ProtectedRoute>
             <Account />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/addresses" element={
+          <ProtectedRoute>
+            <ManageAddress />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/coupons" element={
+          <ProtectedRoute>
+            <MyCoupons />
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/account/reviews" element={
+          <ProtectedRoute>
+            <MyReviews />
           </ProtectedRoute>
         } ></Route>
 

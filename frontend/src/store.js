@@ -8,7 +8,8 @@ import { saveForLaterReducer } from './reducers/saveForLaterReducer';
 import { allOrdersReducer, myOrdersReducer, newOrderReducer, orderDetailsReducer, orderReducer, paymentStatusReducer } from './reducers/orderReducer';
 import { wishlistReducer } from './reducers/wishlistReducer';
 import { addressReducer } from './reducers/addressReducer';
-import { couponReducer } from './reducers/couponReducer';
+import { couponReducer, availableCouponsReducer } from './reducers/couponReducer';
+import { myReviewsReducer } from './reducers/myReviewsReducer';
 
 const reducer = combineReducers({
     user: userReducer,
@@ -34,6 +35,8 @@ const reducer = combineReducers({
     wishlist: wishlistReducer,
     address: addressReducer,
     coupon: couponReducer,
+    availableCoupons: availableCouponsReducer,
+    myReviews: myReviewsReducer,
 });
 
 let initialState = {
