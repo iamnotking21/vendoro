@@ -4,3 +4,11 @@ export const APPLY_COUPON_FAIL = "APPLY_COUPON_FAIL";
 
 export const REMOVE_COUPON = "REMOVE_COUPON";
 export const CLEAR_COUPON_ERRORS = "CLEAR_COUPON_ERRORS";
+
+// Available coupons (account "My Coupons" page) — separate slice so it never
+// touches the applyCoupon-in-cart state above.
+export const AVAILABLE_COUPONS_REQUEST = "AVAILABLE_COUPONS_REQUEST";
+export const AVAILABLE_COUPONS_SUCCESS = "AVAILABLE_COUPONS_SUCCESS";
+export const AVAILABLE_COUPONS_FAIL = "AVAILABLE_COUPONS_FAIL";
+
+export const CLEAR_AVAILABLE_COUPONS_ERRORS = "CLEAR_AVAILABLE_COUPONS_ERRORS";

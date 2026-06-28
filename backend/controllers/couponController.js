@@ -35,6 +35,48 @@ exports.applyCoupon = asyncErrorHandler(async (req, res, next) => {
     });
 });
 
+// GET /api/v1/coupons/available  ("My Coupons")
+// Lists coupons currently in their active window and not globally exhausted.
+// LIMITATION: the schema tracks only a GLOBAL usedCount (no per-user redemption
+// ledger), so this enforces only the global active-window + global usage cap. A
+// coupon the user has already redeemed up to its perUserLimit will STILL appear
+// here; applyCoupon / order placement remain the authoritative perUserLimit gate.
+exports.getAvailableCoupons = asyncErrorHandler(async (req, res, next) => {
+    const now = new Date();
+
+    const coupons = await Coupon.find({
+        isActive: true,
+        startsAt: { $lte: now },
+        expiresAt: { $gte: now },
+        $expr: {
+            $or: [
+                { $eq: ['$usageLimit', null] },
+                { $lt: ['$usedCount', '$usageLimit'] },
+            ],
+        },
+    })
+        .sort({ expiresAt: 1 }) // soonest-expiring first; index { expiresAt: 1 } exists
+        .lean();
+
+    // Whitelist projection — map explicitly, never spread the raw document, so
+    // usedCount/usageLimit/perUserLimit/createdBy/_id/__v/startsAt/isActive never leak.
+    const publicCoupons = coupons.map((c) => ({
+        code: c.code,
+        description: c.description,
+        discountType: c.discountType,
+        discountValue: c.discountValue,
+        minCartValue: c.minCartValue,
+        maxDiscountAmount: c.maxDiscountAmount,
+        expiresAt: c.expiresAt,
+    }));
+
+    res.status(200).json({
+        success: true,
+        count: publicCoupons.length,
+        coupons: publicCoupons,
+    });
+});
+
 // --- Admin CRUD ---
 
 // POST /api/v1/admin/coupon/new

@@ -1,6 +1,7 @@
 const express = require('express');
 const {
     applyCoupon,
+    getAvailableCoupons,
     createCoupon,
     getAllCoupons,
     updateCoupon,
@@ -11,6 +12,7 @@ const { isAuthenticatedUser, authorizeRoles } = require('../middlewares/auth');
 const router = express.Router();
 
 router.route('/coupon/apply').post(isAuthenticatedUser, applyCoupon);
+router.route('/coupons/available').get(isAuthenticatedUser, getAvailableCoupons);
 
 router.route('/admin/coupons').get(isAuthenticatedUser, authorizeRoles('admin'), getAllCoupons);
 router.route('/admin/coupon/new').post(isAuthenticatedUser, authorizeRoles('admin'), createCoupon);
