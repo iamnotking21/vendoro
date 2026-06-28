@@ -1,5 +1,5 @@
 const express = require('express');
-const { getAllProducts, getProductDetails, updateProduct, deleteProduct, getProductReviews, deleteReview, createProductReview, createProduct, getAdminProducts, getProducts } = require('../controllers/productController');
+const { getAllProducts, getProductDetails, updateProduct, deleteProduct, getProductReviews, deleteReview, createProductReview, createProduct, getAdminProducts, getProducts, getMyReviews } = require('../controllers/productController');
 const { isAuthenticatedUser, authorizeRoles } = require('../middlewares/auth');
 
 const router = express.Router();
@@ -17,6 +17,10 @@ router.route('/admin/product/:id')
 router.route('/product/:id').get(getProductDetails);
 
 router.route('/review').put(isAuthenticatedUser, createProductReview);
+
+// Literal self-scoped path. Distinct from '/review' (singular) and from the
+// '/product/:id' param route, so no shadowing concern.
+router.route('/reviews/me').get(isAuthenticatedUser, getMyReviews);
 
 router.route('/admin/reviews')
     .get(isAuthenticatedUser, authorizeRoles("admin"), getProductReviews)

@@ -125,5 +125,7 @@ productSchema.index({ category: 1, price: 1 });
 productSchema.index({ createdAt: -1 });
 // Index-backed keyword search (searchFeatures.search uses $text).
 productSchema.index({ name: 'text', description: 'text' });
+// Reverse lookup: find all products a given user has reviewed (reviews/me endpoint).
+productSchema.index({ 'reviews.user': 1 });
 
 module.exports = mongoose.model('Product', productSchema);

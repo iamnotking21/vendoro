@@ -241,7 +241,7 @@ exports.createProductReview = asyncErrorHandler(async (req, res, next) => {
 
     if (isReviewed) {
 
-        product.reviews.forEach((rev) => { 
+        product.reviews.forEach((rev) => {
             if (rev.user.toString() === req.user._id.toString())
                 (rev.rating = rating, rev.comment = comment);
         });
@@ -319,5 +319,39 @@ exports.deleteReview = asyncErrorHandler(async (req, res, next) => {
 
     res.status(200).json({
         success: true,
+    });
+});
+
+// Get My Reviews & Ratings — GET /api/v1/reviews/me
+// Self-scoped: returns every review authored by the current user across ALL
+// products. Reviews are embedded in Product.reviews[] (no standalone collection),
+// so the index-backed array predicate { 'reviews.user': _id } gathers every
+// relevant product in ONE round trip; we then flatten in JS to only this user's
+// own subdocuments (a matched product may also hold other users' reviews).
+exports.getMyReviews = asyncErrorHandler(async (req, res, next) => {
+
+    const userId = req.user._id;
+
+    const products = await Product.find({ 'reviews.user': userId })
+        .select('name images reviews') // don't over-fetch description/specs/etc.
+        .lean();
+
+    const reviews = products.flatMap((product) =>
+        (product.reviews || [])
+            .filter((review) => review.user && review.user.toString() === userId.toString())
+            .map((review) => ({
+                reviewId: review._id,
+                productId: product._id,
+                productName: product.name,
+                productImage: product.images?.[0]?.url || null,
+                rating: review.rating,
+                comment: review.comment,
+            }))
+    );
+
+    res.status(200).json({
+        success: true,
+        count: reviews.length,
+        reviews,
     });
 });
