@@ -50,6 +50,24 @@ const userSchema = new mongoose.Schema({
     },
     // Saved address book (capped in the controller). Exactly one isDefault.
     addresses: [addressSchema],
+    // Account contact number. SEPARATE from addressSchema.phoneNo (Number,
+    // per-shipping-address). Optional and intentionally NOT unique (existing docs
+    // lack it; shared household numbers are legitimate). Indian 10-digit mobile.
+    phoneNo: {
+        type: String,
+        trim: true,
+        match: [/^[6-9]\d{9}$/, "Please enter a valid 10-digit mobile number"],
+    },
+    // PAN card (mildly sensitive). select:false so it is never returned by default
+    // queries; the owner-only /me path opts in and returns a MASKED form. Stored
+    // uppercase (defense-in-depth alongside controller-side normalization).
+    pan: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        select: false,
+        match: [/^[A-Z]{5}[0-9]{4}[A-Z]$/, "Please enter a valid PAN"],
+    },
     // Bumped to revoke every previously issued JWT for this user (logout,
     // password change/reset, admin role change). isAuthenticatedUser rejects
     // any token whose `tv` claim no longer matches this value.

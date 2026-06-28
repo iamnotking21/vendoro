@@ -101,12 +101,27 @@ const Account = () => {
                                         <div className="flex items-center gap-3">
                                             <div className="flex flex-col gap-0.5 sm:w-64 px-3 py-1.5 rounded-md border border-surface-border bg-surface-muted cursor-not-allowed focus-within:border-brand-500">
                                                 <label htmlFor="mobileNumber" className="text-xs text-ink-muted">Mobile Number</label>
-                                                <input id="mobileNumber" type="tel" value="+919876543210" className="text-sm outline-none border-none text-ink-soft cursor-not-allowed" readOnly disabled />
+                                                <input id="mobileNumber" type="tel" value={user.phoneNo || ""} placeholder="Not added yet" className="text-sm outline-none border-none text-ink-soft cursor-not-allowed" readOnly disabled />
                                             </div>
                                         </div>
 
                                     </div>
                                     {/* <!-- mobile number info --> */}
+
+                                    {/* <!-- PAN card info --> */}
+                                    <div className="flex flex-col gap-5 items-start">
+                                        <span className="font-display font-semibold text-lg text-ink">PAN Card Information
+                                            <Link to="/account/update" className="text-sm text-brand-600 hover:text-brand-700 font-medium ml-3 sm:ml-8 cursor-pointer">Edit</Link>
+                                        </span>
+
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex flex-col gap-0.5 sm:w-64 px-3 py-1.5 rounded-md border border-surface-border bg-surface-muted cursor-not-allowed focus-within:border-brand-500">
+                                                <label htmlFor="panNumber" className="text-xs text-ink-muted">PAN Number</label>
+                                                <input id="panNumber" type="text" value={user.pan || ""} placeholder="Not added yet" className="text-sm outline-none border-none text-ink-soft cursor-not-allowed" readOnly disabled />
+                                            </div>
+                                        </div>
+                                    </div>
+                                    {/* <!-- PAN card info --> */}
 
                                     {/* <!-- faqs --> */}
                                     <div className="flex flex-col gap-4 mt-4">

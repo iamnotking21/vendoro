@@ -14,6 +14,13 @@ const {
     verifyRefreshToken,
 } = require('../utils/tokens');
 
+// Account contact number: Indian 10-digit mobile, first digit 6-9.
+const PHONE_RE = /^[6-9]\d{9}$/;
+// PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+// Reveal only the 4 numeric digits; raw PAN never leaves the server.
+const maskPan = (pan) => (pan ? `XXXXX${pan.slice(5, 9)}X` : undefined);
+
 // Register User
 exports.registerUser = asyncErrorHandler(async (req, res, next) => {
 
@@ -34,7 +41,7 @@ exports.registerUser = asyncErrorHandler(async (req, res, next) => {
     });
 
     const user = await User.create({
-        name, 
+        name,
         email,
         gender,
         password,
@@ -99,8 +106,16 @@ exports.logoutUser = asyncErrorHandler(async (req, res, next) => {
 
 // Get User Details
 exports.getUserDetails = asyncErrorHandler(async (req, res, next) => {
-    
-    const user = await User.findById(req.user.id);
+
+    // Owner-only opt-in to the select:false `pan`, then mask before serializing.
+    const userDoc = await User.findById(req.user.id).select("+pan");
+
+    // Plain object + replace the raw PAN with its masked form so the un-masked
+    // value can NEVER leak through the serialized document.
+    const user = userDoc ? userDoc.toObject() : userDoc;
+    if (user) {
+        user.pan = maskPan(user.pan);
+    }
 
     res.status(200).json({
         success: true,
@@ -205,6 +220,37 @@ exports.updateProfile = asyncErrorHandler(async (req, res, next) => {
     const newUserData = {
         name: req.body.name,
         email: req.body.email,
+    }
+
+    // gender is an editable field on the update form; persist it when provided
+    // (the schema marks it required, so runValidators covers a bad value).
+    if (req.body.gender) {
+        newUserData.gender = req.body.gender;
+    }
+
+    // Partial-update semantics: only set a field when a non-empty string is
+    // provided, so an absent/empty value is a no-op (never wipes existing data).
+    // Validate up front to return a clean 400 before any Cloudinary work.
+    if (typeof req.body.phoneNo === "string" && req.body.phoneNo.trim() !== "") {
+        const phoneNo = req.body.phoneNo.trim();
+        if (!PHONE_RE.test(phoneNo)) {
+            return next(new ErrorHandler("Please enter a valid 10-digit mobile number", 400));
+        }
+        newUserData.phoneNo = phoneNo;
+    }
+
+    if (typeof req.body.pan === "string" && req.body.pan.trim() !== "") {
+        const pan = req.body.pan.trim().toUpperCase();
+        if (!PAN_RE.test(pan)) {
+            return next(new ErrorHandler("Please enter a valid PAN", 400));
+        }
+        // Defense-in-depth: the display mask (XXXXX1234X) itself satisfies PAN_RE,
+        // so reject it explicitly — a round-tripped mask must never overwrite the
+        // real stored PAN. (The client also seeds the edit field empty.)
+        if (/^X{5}\d{4}X$/i.test(pan)) {
+            return next(new ErrorHandler("Please enter a valid PAN", 400));
+        }
+        newUserData.pan = pan;
     }
 
     if(req.body.avatar !== "") {

@@ -26,6 +26,8 @@ const UpdateProfile = () => {
     const [gender, setGender] = useState("");
     const [avatar, setAvatar] = useState("");
     const [avatarPreview, setAvatarPreview] = useState("");
+    const [phoneNo, setPhoneNo] = useState("");
+    const [pan, setPan] = useState("");
 
     const updateProfileHandler = (e) => {
         e.preventDefault();
@@ -34,6 +36,8 @@ const UpdateProfile = () => {
         formData.set("name", name);
         formData.set("email", email);
         formData.set("gender", gender);
+        formData.set("phoneNo", phoneNo);
+        formData.set("pan", pan);
         formData.set("avatar", avatar);
 
         dispatch(updateProfile(formData));
@@ -57,6 +61,10 @@ const UpdateProfile = () => {
             setName(user.name);
             setEmail(user.email);
             setGender(user.gender);
+            setPhoneNo(user.phoneNo || "");
+            // GET /me returns PAN masked (XXXXX1234X); leave the editable field
+            // empty so the mask is never written back (it would fail validation).
+            setPan("");
             setAvatarPreview(user.avatar.url);
         }
         if (error) {
@@ -120,6 +128,25 @@ const UpdateProfile = () => {
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
+                                    />
+                                    <TextField
+                                        fullWidth
+                                        label="Mobile Number"
+                                        type="tel"
+                                        name="phoneNo"
+                                        autoComplete="tel"
+                                        value={phoneNo}
+                                        onChange={(e) => setPhoneNo(e.target.value)}
+                                        inputProps={{ maxLength: 10, inputMode: 'numeric', pattern: '[0-9]{10}' }}
+                                    />
+                                    <TextField
+                                        fullWidth
+                                        label="PAN (ABCDE1234F)"
+                                        name="pan"
+                                        value={pan}
+                                        onChange={(e) => setPan(e.target.value.toUpperCase())}
+                                        helperText="Leave blank to keep your existing PAN unchanged"
+                                        inputProps={{ maxLength: 10, style: { textTransform: 'uppercase' } }}
                                     />
                                 </div>
                                 {/* <!-- input container column --> */}
