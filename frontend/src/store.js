@@ -14,7 +14,7 @@ import { giftCardReducer } from './reducers/giftCardReducer';
 import { upiReducer } from './reducers/upiReducer';
 import { cardReducer } from './reducers/cardReducer';
 import { sellerApplicationReducer } from './reducers/sellerReducer';
-import { supportReducer } from './reducers/supportReducer';
+import { supportReducer, adminSupportReducer } from './reducers/supportReducer';
 import { adLeadReducer } from './reducers/adLeadReducer';
 import { notificationReducer } from './reducers/notificationReducer';
 
@@ -49,6 +49,7 @@ const reducer = combineReducers({
     savedCards: cardReducer,
     sellerApplication: sellerApplicationReducer,
     support: supportReducer,
+    adminSupport: adminSupportReducer,
     adLead: adLeadReducer,
     notifications: notificationReducer,
 });

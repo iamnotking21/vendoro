@@ -5,6 +5,7 @@ import ShoppingBagIcon from '@mui/icons-material/ShoppingBag';
 import InventoryIcon from '@mui/icons-material/Inventory';
 import GroupIcon from '@mui/icons-material/Group';
 import ReviewsIcon from '@mui/icons-material/Reviews';
+import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import AddBoxIcon from '@mui/icons-material/AddBox';
 import LogoutIcon from '@mui/icons-material/Logout';
 import AccountBoxIcon from '@mui/icons-material/AccountBox';
@@ -45,6 +46,11 @@ const navMenu = [
         icon: <ReviewsIcon />,
         label: "Reviews",
         ref: "/admin/reviews",
+    },
+    {
+        icon: <SupportAgentIcon />,
+        label: "Support",
+        ref: "/admin/support",
     },
     {
         icon: <AccountBoxIcon />,

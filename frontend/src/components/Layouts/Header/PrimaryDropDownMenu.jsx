@@ -1,13 +1,12 @@
 import React, { forwardRef } from 'react';
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
-import OfflineBoltIcon from '@mui/icons-material/OfflineBolt';
-import AddCircleIcon from '@mui/icons-material/AddCircle';
 import ShoppingBagIcon from '@mui/icons-material/ShoppingBag';
 import FavoriteIcon from '@mui/icons-material/Favorite';
 import ChatIcon from '@mui/icons-material/Chat';
 import ConfirmationNumberIcon from '@mui/icons-material/ConfirmationNumber';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import NotificationsIcon from '@mui/icons-material/Notifications';
+import LockIcon from '@mui/icons-material/Lock';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import { Link, useNavigate } from 'react-router-dom';
@@ -34,16 +33,6 @@ const PrimaryDropDownMenu = forwardRef(({ setTogglePrimaryDropDown, user }, ref)
 
     const navs = [
         {
-            title: "Supercoin Zone",
-            icon: <OfflineBoltIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
-        },
-        {
-            title: "Flipkart Plus Zone",
-            icon: <AddCircleIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
-        },
-        {
             title: "Orders",
             icon: <ShoppingBagIcon sx={{ fontSize: "18px" }} />,
             redirect: "/orders",
@@ -56,22 +45,27 @@ const PrimaryDropDownMenu = forwardRef(({ setTogglePrimaryDropDown, user }, ref)
         {
             title: "My Chats",
             icon: <ChatIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
+            redirect: "/account/chats",
         },
         {
             title: "Coupons",
             icon: <ConfirmationNumberIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
+            redirect: "/account/coupons",
         },
         {
             title: "Gift Cards",
             icon: <AccountBalanceWalletIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
+            redirect: "/account/gift-cards",
         },
         {
             title: "Notifications",
             icon: <NotificationsIcon sx={{ fontSize: "18px" }} />,
-            redirect: "/",
+            redirect: "/account/notifications",
+        },
+        {
+            title: "Change Password",
+            icon: <LockIcon sx={{ fontSize: "18px" }} />,
+            redirect: "/password/update",
         },
     ]
 

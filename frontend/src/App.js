@@ -52,7 +52,13 @@ const Wishlist = lazy(() => import('./components/Wishlist/Wishlist'));
 const NotFound = lazy(() => import('./components/NotFound'));
 const SellOnFlipkart = lazy(() => import('./components/Seller/SellOnFlipkart'));
 const CustomerCare = lazy(() => import('./components/Support/CustomerCare'));
+const HelpCenter = lazy(() => import('./components/Support/HelpCenter'));
+const MyChats = lazy(() => import('./components/Support/MyChats'));
 const Advertise = lazy(() => import('./components/Advertise/Advertise'));
+const ContentPage = lazy(() => import('./components/Pages/ContentPage'));
+const Sitemap = lazy(() => import('./components/Pages/Sitemap'));
+const SupportTickets = lazy(() => import('./components/Admin/SupportTickets'));
+const SupportTicketDetails = lazy(() => import('./components/Admin/SupportTicketDetails'));
 
 function App() {
 
@@ -208,6 +214,12 @@ function App() {
           </ProtectedRoute>
         } ></Route>
 
+        <Route path="/account/chats" element={
+          <ProtectedRoute>
+            <MyChats />
+          </ProtectedRoute>
+        } ></Route>
+
         <Route path="/account/notifications/preferences" element={
           <ProtectedRoute>
             <NotificationPreferences />
@@ -315,6 +327,28 @@ function App() {
         <Route path="/support" element={
           <ProtectedRoute>
             <CustomerCare />
+          </ProtectedRoute>
+        } ></Route>
+
+        {/* public help & informational pages (former dead footer links) */}
+        <Route path="/help-center" element={<HelpCenter />} />
+        <Route path="/pages/:slug" element={<ContentPage />} />
+        <Route path="/sitemap" element={<Sitemap />} />
+
+        {/* admin support-ticket inbox */}
+        <Route path="/admin/support" element={
+          <ProtectedRoute isAdmin={true}>
+            <Dashboard activeTab={6}>
+              <SupportTickets />
+            </Dashboard>
+          </ProtectedRoute>
+        } ></Route>
+
+        <Route path="/admin/support/:id" element={
+          <ProtectedRoute isAdmin={true}>
+            <Dashboard activeTab={6}>
+              <SupportTicketDetails />
+            </Dashboard>
           </ProtectedRoute>
         } ></Route>
 

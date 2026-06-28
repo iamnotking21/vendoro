@@ -4,107 +4,51 @@ import StarsIcon from '@mui/icons-material/Stars';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import HelpIcon from '@mui/icons-material/Help';
 import paymentMethods from '../../../assets/images/payment-methods.svg';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
+// Footer links now resolve to our OWN routes (no dependency on real flipkart.com
+// pages). `to` = internal react-router route; `href` = genuine external site
+// (social only) opened in a new tab. The 16 informational links map onto the
+// generic content-page system at /pages/:slug.
 const footerLinks = [
   {
     title: "about",
     links: [
-      {
-        name: "Contact Us",
-        redirect: "https://www.flipkart.com/helpcentre",
-      },
-      {
-        name: "About Us",
-        redirect: "https://www.flipkart.com/about-us",
-      },
-      {
-        name: "Careers",
-        redirect: "https://www.flipkartcareers.com",
-      },
-      {
-        name: "Flipkart Stories",
-        redirect: "https://stories.flipkart.com",
-      },
-      {
-        name: "Press",
-        redirect: "https://stories.flipkart.com/category/top-stories/news",
-      },
-      {
-        name: "Flipkart Wholesale",
-        redirect: "https://www.flipkartwholesale.com",
-      },
-      {
-        name: "Corporate Information",
-        redirect: "https://www.flipkart.com/corporate-information",
-      },
+      { name: "Contact Us", to: "/support" },
+      { name: "About Us", to: "/pages/about" },
+      { name: "Careers", to: "/pages/careers" },
+      { name: "Flipkart Stories", to: "/pages/stories" },
+      { name: "Press", to: "/pages/press" },
+      { name: "Flipkart Wholesale", to: "/pages/wholesale" },
+      { name: "Corporate Information", to: "/pages/corporate" },
     ]
   },
   {
     title: "help",
     links: [
-      {
-        name: "Payments",
-        redirect: "https://www.flipkart.com/pages/payments",
-      },
-      {
-        name: "Shipping",
-        redirect: "https://www.flipkart.com/pages/shipping",
-      },
-      {
-        name: "Cancellation & Returns",
-        redirect: "https://www.flipkart.com/helpcentre?catalog=55c9c6edb000002e002c1701&view=CATALOG",
-      },
-      {
-        name: "FAQ",
-        redirect: "https://www.flipkart.com/helpcentre?catalog=55c9c8e2b0000023002c1702&view=CATALOG",
-      }
+      { name: "Payments", to: "/pages/payments" },
+      { name: "Shipping", to: "/pages/shipping" },
+      { name: "Cancellation & Returns", to: "/pages/returns-help" },
+      { name: "FAQ", to: "/help-center" },
     ]
   },
   {
     title: "policy",
     links: [
-      {
-        name: "Return Policy",
-        redirect: "https://www.flipkart.com/pages/returnpolicy",
-      },
-      {
-        name: "Terms Of Use",
-        redirect: "https://www.flipkart.com/pages/terms",
-      },
-      {
-        name: "Security",
-        redirect: "https://www.flipkart.com/pages/paymentsecurity",
-      },
-      {
-        name: "Privacy",
-        redirect: "https://www.flipkart.com/pages/privacypolicy",
-      },
-      {
-        name: "Sitemap",
-        redirect: "https://www.flipkart.com/sitemap",
-      },
-      {
-        name: "EPR Compliance",
-        redirect: "https://www.flipkart.com/pages/ewaste-compliance-tnc",
-      },
+      { name: "Return Policy", to: "/pages/return-policy" },
+      { name: "Terms Of Use", to: "/pages/terms" },
+      { name: "Security", to: "/pages/security" },
+      { name: "Privacy", to: "/pages/privacy" },
+      { name: "Sitemap", to: "/sitemap" },
+      { name: "EPR Compliance", to: "/pages/epr" },
     ]
   },
   {
     title: "social",
     links: [
-      {
-        name: "Facebook",
-        redirect: "https://www.facebook.com/flipkart",
-      },
-      {
-        name: "Twitter",
-        redirect: "https://twitter.com/flipkart",
-      },
-      {
-        name: "YouTube",
-        redirect: "https://www.youtube.com/flipkart",
-      }
+      { name: "Facebook", href: "https://www.facebook.com/flipkart" },
+      { name: "Twitter", href: "https://twitter.com/flipkart" },
+      { name: "YouTube", href: "https://www.youtube.com/flipkart" },
     ]
   }
 ]
@@ -129,7 +73,11 @@ const Footer = () => {
                 <div className="w-full sm:w-1/5 flex flex-col gap-2 my-3 sm:my-6 ml-5" key={i}>
                   <h2 className="text-primary-grey mb-2 uppercase tracking-wider font-semibold">{el.title}</h2>
                   {el.links.map((item, i) => (
-                    <a href="#" onClick={(e) => e.preventDefault()} className="text-gray-300 hover:text-white transition-colors w-fit" key={i}>{item.name}</a>
+                    item.href ? (
+                      <a href={item.href} target="_blank" rel="noopener noreferrer" className="text-gray-300 hover:text-white transition-colors w-fit" key={i}>{item.name}</a>
+                    ) : (
+                      <Link to={item.to} className="text-gray-300 hover:text-white transition-colors w-fit" key={i}>{item.name}</Link>
+                    )
                   ))}
 
                 </div>
@@ -168,18 +116,18 @@ const Footer = () => {
           {/* <!-- footer ends --> */}
 
           <div className="px-16 py-6 w-full bg-dark-gradient hidden sm:flex justify-between items-center text-sm text-white">
-            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
+            <Link to="/sell" className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><WorkIcon sx={{ fontSize: "20px" }} /></span> Sell On Flipkart
-            </a>
-            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
+            </Link>
+            <Link to="/advertise" className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><StarsIcon sx={{ fontSize: "20px" }} /></span> Advertise
-            </a>
-            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
+            </Link>
+            <Link to="/account/gift-cards" className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><CardGiftcardIcon sx={{ fontSize: "20px" }} /></span> Gift Cards
-            </a>
-            <a href="#" onClick={(e) => e.preventDefault()} className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
+            </Link>
+            <Link to="/help-center" className="flex items-center gap-2 text-gray-200 hover:text-white transition-colors">
               <span className="text-yellow-400"><HelpIcon sx={{ fontSize: "20px" }} /></span> Help Center
-            </a>
+            </Link>
 
             <span className="text-gray-300">&copy; 2007-{new Date().getFullYear()} Flipkart.com</span>
             <img draggable="false" src={paymentMethods} alt="Card Payment" />
