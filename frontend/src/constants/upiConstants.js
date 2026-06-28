@@ -1,0 +1,9 @@
+export const UPIS_REQUEST = "UPIS_REQUEST";
+export const UPIS_SUCCESS = "UPIS_SUCCESS";
+export const UPIS_FAIL = "UPIS_FAIL";
+
+export const UPI_ACTION_REQUEST = "UPI_ACTION_REQUEST";
+export const UPI_ACTION_SUCCESS = "UPI_ACTION_SUCCESS";
+export const UPI_ACTION_FAIL = "UPI_ACTION_FAIL";
+
+export const CLEAR_UPI_ERRORS = "CLEAR_UPI_ERRORS";
