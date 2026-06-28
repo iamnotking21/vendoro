@@ -6,6 +6,15 @@ const ErrorHandler = require('../utils/errorHandler');
 const sendEmail = require('../utils/sendEmail');
 const { publishOrderUpdate, publishAdminOrderEvent } = require('../realtime/orderEvents');
 const { validateAndRedeemCoupon } = require('../services/couponService');
+const { createNotification } = require('../services/notificationService');
+
+// Order status -> notification mapping for updateOrder. Only the customer-facing
+// transitions notify; others (Processing, etc.) are silent.
+const STATUS_NOTIFY = {
+    Shipped:   { type: 'order_shipped',   title: 'Order shipped',   message: 'Your order is on the way.' },
+    Delivered: { type: 'order_delivered', title: 'Order delivered', message: 'Your order was delivered.' },
+    Cancelled: { type: 'order_cancelled', title: 'Order cancelled', message: 'Your order was cancelled.' },
+};
 
 // Create New Order
 exports.newOrder = asyncErrorHandler(async (req, res, next) => {
@@ -149,6 +158,18 @@ exports.newOrder = asyncErrorHandler(async (req, res, next) => {
     // Live-update the admin dashboard metrics (new order placed).
     publishAdminOrderEvent('order:new', { orderId: order._id.toString() });
 
+    // F5 — in-app notification to the customer. Post-commit, same region as the
+    // realtime emit above (a rollback emits nothing). Best-effort: createNotification
+    // swallows its own errors and never throws into this request.
+    await createNotification({
+        user: req.user._id,
+        type: 'order_placed',
+        title: 'Order placed',
+        message: 'Your order is confirmed.',
+        link: `/order/${order._id}`,
+        meta: { orderId: order._id.toString() },
+    });
+
     res.status(201).json({
         success: true,
         order,
@@ -283,6 +304,22 @@ exports.updateOrder = asyncErrorHandler(async (req, res, next) => {
     });
     // Live-update the admin dashboard metrics (status changed).
     publishAdminOrderEvent('order:updated', { orderId: order._id.toString(), orderStatus: order.orderStatus });
+
+    // F5 — in-app notification for customer-facing status transitions. Recipient is
+    // order.user (the CUSTOMER), NOT req.user (the admin performing the update).
+    // Post-commit, same region as the realtime emits above; best-effort (the service
+    // swallows its own errors and never throws into this request).
+    const notify = STATUS_NOTIFY[order.orderStatus];
+    if (notify) {
+        await createNotification({
+            user: order.user,
+            type: notify.type,
+            title: notify.title,
+            message: notify.message,
+            link: `/order/${order._id}`,
+            meta: { orderId: order._id.toString(), orderStatus: order.orderStatus },
+        });
+    }
 
     res.status(200).json({
         success: true

@@ -1,7 +1,9 @@
 const asyncErrorHandler = require('../middlewares/asyncErrorHandler');
 const Order = require('../models/orderModel');
+const Notification = require('../models/notificationModel');
 const ErrorHandler = require('../utils/errorHandler');
 const { subscribeOrderUpdate, subscribeAdminOrderEvents } = require('../realtime/orderEvents');
+const { subscribeUserNotifications } = require('../realtime/notificationEvents');
 
 // Cap concurrent streams per user so a single client can't open unbounded
 // long-lived connections (each holds a socket + listener + heartbeat timer).
@@ -110,6 +112,50 @@ exports.streamAdminOrders = asyncErrorHandler(async (req, res, next) => {
 
     const unsubscribe = subscribeAdminOrderEvents((payload) => {
         stream.send('orders', payload);
+    });
+
+    req.on('close', () => {
+        stream.onClose(unsubscribe);
+        res.end();
+    });
+});
+
+// Live in-app notifications via Server-Sent Events.
+// GET /api/v1/notifications/stream  (behind isAuthenticatedUser)
+//
+// Lives HERE (not notificationController) on purpose: it reuses the private
+// openStream() + the single shared `activeStreams` Map, so order, admin and
+// notification streams all draw from the SAME per-user budget of 5 sockets — a
+// user can't hold 5 order streams PLUS 5 notification streams. Self-scoped: it
+// subscribes only to the caller's own `user:<id>` channel, so there is no :id and
+// no cross-user access surface; ownership is implicit in the channel key.
+exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
+
+    const userId = req.user._id.toString();
+
+    // Read the snapshot BEFORE opening the stream. openStream() writes the SSE
+    // headers and increments the shared per-user counter; if the count threw
+    // after that, we'd double-write headers (500) AND leak a slot from the shared
+    // budget — permanently locking the user out of order/admin/notif streams too.
+    // streamOrderStatus does its DB read first for the same reason.
+    const unreadCount = await Notification.countDocuments({ user: userId, read: false });
+
+    const stream = openStream(req, res, next);
+    if (!stream) return; // over the SHARED per-user cap; 429 already sent
+
+    // Snapshot on connect so a client reconnecting after a missed push self-heals.
+    stream.send('ready', { ts: Date.now(), unreadCount });
+
+    // Live push: dispatch each `{ event, data }` frame on the user's channel onto
+    // the matching named SSE event. `notification` carries the full serialized row;
+    // `unread` carries the absolute count.
+    const unsubscribe = subscribeUserNotifications(userId, (frame) => {
+        if (!frame || typeof frame !== 'object') return;
+        if (frame.event === 'unread') {
+            stream.send('unread', frame.data);
+        } else if (frame.event === 'notification') {
+            stream.send('notification', frame.data);
+        }
     });
 
     req.on('close', () => {

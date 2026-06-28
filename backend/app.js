@@ -36,6 +36,7 @@ const coupon = require('./routes/couponRoute');
 const returns = require('./routes/returnRoute');
 const vault = require('./routes/vaultRoute');
 const leads = require('./routes/leadRoute');
+const notifications = require('./routes/notificationRoute');
 
 app.use('/api/v1', user);
 app.use('/api/v1', product);
@@ -47,6 +48,7 @@ app.use('/api/v1', coupon);
 app.use('/api/v1', returns);
 app.use('/api/v1', vault);
 app.use('/api/v1', leads);
+app.use('/api/v1', notifications);
 
 // unknown API route fallback (JSON 404 instead of falling through to the frontend)
 app.all('/api/*', (req, res, next) => {

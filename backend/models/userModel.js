@@ -80,6 +80,29 @@ const cardSchema = new mongoose.Schema({
     isDefault: { type: Boolean, default: false },
 }, { _id: true });
 
+// F5 — Notification channel preferences. Embedded on the User: bounded, read with
+// the user, same lifecycle. One toggle pair per category.
+//
+// CHANNEL REALITY: this app has NO email sender. `inApp` is the ONLY channel that
+// does anything — it gates whether a Notification document is created for that
+// category (see notificationService.createNotification). `email` is STORED-BUT-INERT:
+// persisted so the UI can show the toggle and a future email integration needs no
+// migration, but nothing reads it to send mail today. Documented so no one wires it
+// to a sender expecting delivery.
+const channelPrefSchema = new mongoose.Schema({
+    inApp: { type: Boolean, default: true },   // ACTIVE: gates Notification creation
+    email: { type: Boolean, default: false },  // INERT: stored, never actioned (no sender)
+}, { _id: false });
+
+const notificationPreferencesSchema = new mongoose.Schema({
+    // Order lifecycle: order_placed / shipped / delivered / cancelled.
+    orderUpdates: { type: channelPrefSchema, default: () => ({}) },
+    // Marketing / promo broadcasts.
+    promotions:   { type: channelPrefSchema, default: () => ({}) },
+    // Return + refund lifecycle.
+    returns:      { type: channelPrefSchema, default: () => ({}) },
+}, { _id: false });
+
 const userSchema = new mongoose.Schema({
     name: {
         type: String,
@@ -114,6 +137,16 @@ const userSchema = new mongoose.Schema({
     },
     // Saved address book (capped in the controller). Exactly one isDefault.
     addresses: [addressSchema],
+    // F5 — per-user notification channel prefs. Optional + fully defaulted, so
+    // EVERY existing user doc (which lacks this field) hydrates as all-inApp-on,
+    // email-off. No migration/backfill required: `default: () => ({})` forces
+    // Mongoose to materialize the subdocument and apply each nested default when a
+    // doc missing the field is loaded — so reads of legacy users are safe without a
+    // save. Use the factory (not `default: {}`) so each doc gets a fresh object.
+    notificationPreferences: {
+        type: notificationPreferencesSchema,
+        default: () => ({}),
+    },
     // Saved UPI handles — capped in the controller (MAX_UPI). Exactly one isDefault.
     savedUpi: [upiSchema],
     // Saved cards — TOKEN-ONLY display vault (capped in controller, one isDefault).
