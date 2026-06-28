@@ -16,6 +16,10 @@ const {
     getMyTickets,
     getTicket,
     replyToTicket,
+    getAllTickets,
+    getTicketAdmin,
+    updateTicketStatus,
+    adminReplyToTicket,
 } = require('../controllers/supportController');
 
 const {
@@ -41,6 +45,16 @@ router.route('/support/tickets')
     .get(isAuthenticatedUser, getMyTickets);
 router.route('/support/tickets/:id').get(isAuthenticatedUser, getTicket);
 router.route('/support/tickets/:id/reply').post(isAuthenticatedUser, replyToTicket);
+
+// Admin support-ticket inbox. The literal '/admin/support/tickets' is declared
+// before any ':id' param route, so 'tickets' is never captured as an id.
+router.route('/admin/support/tickets')
+    .get(isAuthenticatedUser, authorizeRoles('admin'), getAllTickets);
+router.route('/admin/support/tickets/:id')
+    .get(isAuthenticatedUser, authorizeRoles('admin'), getTicketAdmin)
+    .patch(isAuthenticatedUser, authorizeRoles('admin'), updateTicketStatus);
+router.route('/admin/support/tickets/:id/reply')
+    .post(isAuthenticatedUser, authorizeRoles('admin'), adminReplyToTicket);
 
 // 3F — Advertise (AdLead)
 router.route('/advertise/leads').post(attachUserIfPresent, createAdLead);

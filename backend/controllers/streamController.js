@@ -155,6 +155,10 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
             stream.send('unread', frame.data);
         } else if (frame.event === 'notification') {
             stream.send('notification', frame.data);
+        } else if (frame.event === 'chat') {
+            // My Chats live update — a support reply / status change on one of the
+            // caller's own tickets (same per-user channel, see supportEvents.js).
+            stream.send('chat', frame.data);
         }
     });
 
