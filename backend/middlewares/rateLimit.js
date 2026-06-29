@@ -106,6 +106,39 @@ const giftCardRedeemLimiter = makeLimiter({
     message: 'Too many gift card attempts, please try again later.',
 });
 
+// F9 chat — per-action backstops on top of the global limiter (api §6). The send
+// limiter caps message-send (customer §3.5 + admin §4.4); the typing limiter caps the
+// typing ping (§3.7 + §4.6), which bypasses persistence and so needs the same flood
+// protection as send (realtime R9). The fine-grained per-(user,conversation) typing
+// COLLAPSE (~1 publish / 2-3s) is a separate WAVE 2 throttle owned by realtime-engineer;
+// these are the IP/global 429 backstops.
+const chatSendLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_SEND_MAX, 30),
+    prefix: 'rl:chatsend:',
+    message: 'You are sending messages too fast, please slow down.',
+});
+
+const chatTypingLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_TYPING_MAX, 60),
+    prefix: 'rl:chattyping:',
+    message: 'Too many typing updates, please slow down.',
+});
+
+// Trust & safety REPORT backstop (customer §3.8 + admin §4.8). Reporting is a rare,
+// deliberate action, so this is a low-max abuse cap that stops a single client stacking
+// duplicate ChatReport rows (review-queue noise / storage growth) far below the global
+// 600/15min. The frozen api contract (§3.8) keeps duplicate reports PERMITTED as audit
+// records and defers dedupe to Phase 2, so we throttle rather than dedupe — the success
+// path and response shape (201 `{success}`) are unchanged.
+const chatReportLimiter = makeLimiter({
+    windowMs: minutes(15),
+    max: int(process.env.RATE_LIMIT_CHAT_REPORT_MAX, 10),
+    prefix: 'rl:chatreport:',
+    message: 'Too many reports submitted, please try again later.',
+});
+
 module.exports = {
     makeLimiter,
     globalLimiter,
@@ -117,4 +150,7 @@ module.exports = {
     paymentLimiter,
     orderLimiter,
     giftCardRedeemLimiter,
+    chatSendLimiter,
+    chatTypingLimiter,
+    chatReportLimiter,
 };

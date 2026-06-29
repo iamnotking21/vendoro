@@ -17,6 +17,7 @@ import { sellerApplicationReducer } from './reducers/sellerReducer';
 import { supportReducer, adminSupportReducer } from './reducers/supportReducer';
 import { adLeadReducer } from './reducers/adLeadReducer';
 import { notificationReducer } from './reducers/notificationReducer';
+import { chatReducer } from './reducers/chatReducer';
 
 const reducer = combineReducers({
     user: userReducer,
@@ -52,6 +53,7 @@ const reducer = combineReducers({
     adminSupport: adminSupportReducer,
     adLead: adLeadReducer,
     notifications: notificationReducer,
+    chat: chatReducer,
 });
 
 let initialState = {

@@ -1,0 +1,699 @@
+const mongoose = require('mongoose');
+const Conversation = require('../models/Conversation');
+const Message = require('../models/Message');
+const ChatReport = require('../models/ChatReport');
+const asyncErrorHandler = require('../middlewares/asyncErrorHandler');
+const ErrorHandler = require('../utils/errorHandler');
+const { publishMessage, publishReceipt, publishTyping } = require('../realtime/chatEvents');
+
+// F9 real-time chat — the customer<->shared-Support live-chat controller. Implements
+// the FROZEN api contract (docs/F9-chat-api-contract.md) verbatim. Mirrors
+// supportController's discipline: `str()` input coercion, owner-scoped queries with
+// NO existence leak (foreign/missing/invalid id -> 404, never 403/400 on a lookup),
+// the `{ success, ... }` envelope, and ErrorHandler/asyncErrorHandler usage.
+//
+// Serialization is fixed by the frozen schema: Conversation.serialize(viewerId) and
+// Message.serialize() are used verbatim — the canonical Message.serialize() is the one
+// shape both REST and the SSE `message` frame emit (byte-identical). The shared-Support
+// party has user:null, so admin responses overwrite the top-level unreadCount via
+// serializeForSupport (api §9-C). Per-message publishes are post-commit hints (never
+// gates) and route through realtime/chatEvents.js, the one place channel strings live.
+
+// Coerce ONLY genuine strings; arrays/objects become '' (injection guard) — exactly
+// supportController.str so body fields cannot smuggle query operators.
+const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+const MAX_BODY_LEN = 5000;        // schema cap (differs from the ticket 2000 cap — api §9-D)
+const MAX_DETAILS_LEN = 2000;     // ChatReport.details cap (api §3.8)
+const MAX_SUBJECT_LEN = 150;      // Conversation.subject cap
+
+const CONV_STATUSES = ['open', 'closed'];
+const REPORT_REASONS = ['spam', 'abuse', 'harassment', 'other'];
+
+const MSG_DEFAULT_LIMIT = 30;     // message history (api §2)
+const MSG_MAX_LIMIT = 50;
+const CONV_DEFAULT_LIMIT = 20;    // conversation list / inbox (api §2)
+const CONV_MAX_LIMIT = 50;
+
+// ----------------------------------------------------------------------------
+// Helpers
+// ----------------------------------------------------------------------------
+
+// Support-side serialize: serialize(null) (the shared-Support party has user:null and
+// can never match the viewer), then overwrite the top-level unreadCount with the
+// support participant's count (api §9-C). No change to the frozen serialize(); the key
+// stays `unreadCount`.
+const serializeForSupport = (conv) => {
+    const out = conv.serialize(null);
+    const support = conv.participants.find((p) => p.role === 'support');
+    out.unreadCount = support ? support.unreadCount : 0;
+    return out;
+};
+
+// Opaque conversation-list cursor: base64 of { lastMessageAt-as-epoch | null, id }.
+// Sort is { lastMessageAt: -1, _id: -1 } (api §2); the cursor encodes the last row.
+const encodeCursor = (lastMessageAt, id) =>
+    Buffer.from(JSON.stringify({
+        t: lastMessageAt ? new Date(lastMessageAt).getTime() : null,
+        id: id.toString(),
+    })).toString('base64');
+
+const decodeCursor = (raw) => {
+    try {
+        const obj = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+        if (!obj || typeof obj.id !== 'string' || !mongoose.isValidObjectId(obj.id)) return null;
+        return { t: obj.t === null || obj.t === undefined ? null : new Date(obj.t), id: obj.id };
+    } catch (_) {
+        return null; // malformed cursor -> treat as first page (lists are self-healing)
+    }
+};
+
+// Shared conversation-list / inbox query (customer scope or admin inbox). Applies the
+// optional status filter, text search, and the opaque keyset cursor over the
+// { lastMessageAt: -1, _id: -1 } sort. Throws 400 on an invalid status (caught by
+// asyncErrorHandler -> error middleware).
+async function queryConversationList(req, baseFilter) {
+    let limit = Number(req.query.limit) || CONV_DEFAULT_LIMIT;
+    if (!Number.isFinite(limit) || limit < 1) limit = CONV_DEFAULT_LIMIT;
+    if (limit > CONV_MAX_LIMIT) limit = CONV_MAX_LIMIT; // clamp, don't reject
+
+    const filter = { ...baseFilter };
+
+    if (req.query.status !== undefined && req.query.status !== '') {
+        const status = str(req.query.status);
+        if (!CONV_STATUSES.includes(status)) {
+            throw new ErrorHandler('Invalid status filter', 400);
+        }
+        filter.status = status;
+    }
+
+    const search = str(req.query.search);
+    if (search) filter.$text = { $search: search };
+
+    if (req.query.cursor) {
+        const c = decodeCursor(str(req.query.cursor));
+        if (c) {
+            if (c.t === null) {
+                // Past the activity-bearing rows: only null-lastMessageAt rows remain,
+                // tie-broken by _id desc.
+                filter.lastMessageAt = null;
+                filter._id = { $lt: c.id };
+            } else {
+                filter.$or = [
+                    { lastMessageAt: { $lt: c.t } },
+                    { lastMessageAt: c.t, _id: { $lt: c.id } },
+                ];
+            }
+        }
+    }
+
+    const rows = await Conversation.find(filter)
+        .sort({ lastMessageAt: -1, _id: -1 })
+        .limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    const nextCursor = hasMore && last ? encodeCursor(last.lastMessageAt, last._id) : null;
+    return { items, hasMore, nextCursor };
+}
+
+// Shared message-history query (newest-first, _id cursor). viewerId scopes the
+// deletedFor exclusion (internal; never serialized). Throws 400 on a bad cursor.
+async function queryMessageHistory(req, conversationId, viewerId) {
+    let limit = Number(req.query.limit) || MSG_DEFAULT_LIMIT;
+    if (!Number.isFinite(limit) || limit < 1) limit = MSG_DEFAULT_LIMIT;
+    if (limit > MSG_MAX_LIMIT) limit = MSG_MAX_LIMIT; // clamp, don't reject
+
+    const filter = { conversation: conversationId, deletedFor: { $ne: viewerId } };
+
+    if (req.query.cursor !== undefined && req.query.cursor !== '') {
+        const cursor = str(req.query.cursor);
+        if (!mongoose.isValidObjectId(cursor)) {
+            // A bad id in a QUERY field is 400 (the no-leak 404 rule is for the :id
+            // resource lookup only — api §7).
+            throw new ErrorHandler('Invalid cursor', 400);
+        }
+        filter._id = { $lt: cursor };
+    }
+
+    const rows = await Message.find(filter)
+        .sort({ _id: -1 })
+        .limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    // newest-first list -> the oldest row is the last element; its _id is the cursor
+    // to load older messages.
+    const oldest = items[items.length - 1];
+    const nextCursor = hasMore && oldest ? oldest._id.toString() : null;
+    return { items, hasMore, nextCursor };
+}
+
+// Validate the send body shared by §3.5 / §4.4. Returns the trimmed body or throws 400.
+const validateSendBody = (req) => {
+    const body = str(req.body.body);
+    if (!body) {
+        throw new ErrorHandler('Please enter a message', 400);
+    }
+    if (body.length > MAX_BODY_LEN) {
+        throw new ErrorHandler(`Message cannot exceed ${MAX_BODY_LEN} characters`, 400);
+    }
+    if (req.body.type !== undefined && req.body.type !== null && str(req.body.type) !== 'text') {
+        throw new ErrorHandler('Only text messages are supported', 400);
+    }
+    return body;
+};
+
+// Validate the report body shared by §3.8 / §4.8. Returns { reason, details } or throws.
+const validateReportBody = (req) => {
+    const reason = str(req.body.reason);
+    if (!reason || !REPORT_REASONS.includes(reason)) {
+        throw new ErrorHandler(`reason must be one of: ${REPORT_REASONS.join(', ')}`, 400);
+    }
+    const details = str(req.body.details);
+    if (details.length > MAX_DETAILS_LEN) {
+        throw new ErrorHandler(`details cannot exceed ${MAX_DETAILS_LEN} characters`, 400);
+    }
+    return { reason, details };
+};
+
+// Build the denormalized lastMessage snapshot from a freshly-inserted message.
+const lastMessageSnapshot = (message) => ({
+    messageId: message._id,
+    body: message.body,
+    type: message.type,
+    senderRole: message.senderRole,
+    senderUser: message.senderUser,
+    at: message.createdAt,
+});
+
+// Mark the conversation read for `actorRole`: flip the OTHER party's unread messages
+// (sent|delivered -> read) and reset the actor's watermark. Single-document reset +
+// one updateMany over the { conversation, senderRole, status } index (api §3.6/§4.5,
+// schema #4/#5). Returns the lastReadMessageId watermark. `actorUserId` is the customer
+// id (customer side) or null (shared support).
+async function markConversationRead(conversation, actorRole, actorUserId, upToMessageId) {
+    const otherRole = actorRole === 'customer' ? 'support' : 'customer';
+    const now = new Date();
+
+    // Resolve the watermark: the supplied id, else the newest message in the thread.
+    let watermark = upToMessageId || null;
+    if (!watermark) {
+        const newest = await Message.findOne({ conversation: conversation._id })
+            .sort({ _id: -1 })
+            .select('_id');
+        watermark = newest ? newest._id : null;
+    }
+
+    // Flip the OTHER party's not-yet-read messages -> read (+ receipt). Idempotent:
+    // with nothing unread this matches zero docs.
+    const flipFilter = {
+        conversation: conversation._id,
+        senderRole: otherRole,
+        status: { $ne: 'read' },
+    };
+    if (watermark) flipFilter._id = { $lte: watermark };
+    await Message.updateMany(flipFilter, {
+        $set: { status: 'read', readAt: now },
+        $push: { receipts: { role: actorRole, user: actorUserId, at: now } },
+    });
+
+    // Reset the actor's participant watermark (single-document atomic). Keep the prior
+    // lastReadMessageId when there is nothing newer (idempotent no-op preserves it).
+    const actorParty = conversation.participants.find((p) => p.role === actorRole);
+    if (actorParty) {
+        actorParty.unreadCount = 0;
+        if (watermark) actorParty.lastReadMessageId = watermark;
+        actorParty.lastReadAt = now;
+    }
+    await conversation.save();
+
+    return actorParty && actorParty.lastReadMessageId ? actorParty.lastReadMessageId : null;
+}
+
+// ============================================================================
+// CUSTOMER endpoints (isAuthenticatedUser; owner-scoped via req.user._id)
+// ============================================================================
+
+// POST /api/v1/chat/conversations — find-or-create my open conversation. §3.1
+exports.findOrCreateConversation = asyncErrorHandler(async (req, res, next) => {
+    const subject = str(req.body.subject);
+    if (subject.length > MAX_SUBJECT_LEN) {
+        return next(new ErrorHandler(`subject cannot exceed ${MAX_SUBJECT_LEN} characters`, 400));
+    }
+
+    let relatedTicket = null;
+    if (req.body.relatedTicket !== undefined && req.body.relatedTicket !== null && req.body.relatedTicket !== '') {
+        const candidate = str(req.body.relatedTicket);
+        if (!mongoose.isValidObjectId(candidate)) {
+            // Coexist-only back-link: existence of the ticket is NOT verified (api §3.1).
+            return next(new ErrorHandler('Invalid relatedTicket', 400));
+        }
+        relatedTicket = candidate;
+    }
+
+    // ≤1 open conversation per customer (partial-unique guard). Return the existing one.
+    let conversation = await Conversation.findOne({ customer: req.user._id, status: 'open' });
+    if (conversation) {
+        return res.status(200).json({ success: true, conversation: conversation.serialize(req.user._id) });
+    }
+
+    try {
+        conversation = await Conversation.create({
+            customer: req.user._id,
+            participants: [
+                { role: 'customer', user: req.user._id },
+                { role: 'support', user: null },
+            ],
+            subject: subject || null,
+            relatedTicket,
+            status: 'open',
+            // Stamp activity time at creation so a never-messaged conversation is NOT a
+            // null-lastMessageAt row. MongoDB's type-bracketed `$lt:<Date>` keyset cursor
+            // (queryConversationList) silently excludes null rows, which would make a
+            // created-but-unmessaged conversation unreachable in the admin inbox once the
+            // dated rows exceed one page. Bumped to the message time on first send.
+            lastMessageAt: new Date(),
+        });
+    } catch (err) {
+        // Create race: another request created the open conversation first. Re-fetch it
+        // and return 200 (idempotent find-or-create).
+        if (err && err.code === 11000) {
+            conversation = await Conversation.findOne({ customer: req.user._id, status: 'open' });
+            if (!conversation) return next(err);
+            return res.status(200).json({ success: true, conversation: conversation.serialize(req.user._id) });
+        }
+        return next(err);
+    }
+
+    res.status(201).json({ success: true, conversation: conversation.serialize(req.user._id) });
+});
+
+// GET /api/v1/chat/conversations — list my conversations (+ search). §3.2
+exports.listConversations = asyncErrorHandler(async (req, res, next) => {
+    const { items, hasMore, nextCursor } = await queryConversationList(req, { customer: req.user._id });
+
+    res.status(200).json({
+        success: true,
+        count: items.length,
+        conversations: items.map((c) => c.serialize(req.user._id)),
+        nextCursor,
+        hasMore,
+    });
+});
+
+// GET /api/v1/chat/conversations/:id — get one (owner-only, 404 no-leak). §3.3
+exports.getConversation = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    res.status(200).json({ success: true, conversation: conversation.serialize(req.user._id) });
+});
+
+// GET /api/v1/chat/conversations/:id/messages — paginated history. §3.4
+exports.getMessages = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    // Ownership verified on the parent FIRST (foreign/missing -> 404), THEN the query.
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    const { items, hasMore, nextCursor } = await queryMessageHistory(req, conversation._id, req.user._id);
+
+    res.status(200).json({
+        success: true,
+        count: items.length,
+        messages: items.map((m) => m.serialize()),
+        nextCursor,
+        hasMore,
+    });
+});
+
+// POST /api/v1/chat/conversations/:id/messages — send a message. §3.5
+// Precedence: 400 body -> 404 ownership -> 403 blocked -> 409 closed. (429 is the
+// chatSendLimiter at the route, before this handler.)
+exports.sendMessage = asyncErrorHandler(async (req, res, next) => {
+    const body = validateSendBody(req); // 400 before any lookup
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // The owner-blocked 403 is intentional and not a leak — the caller owns the row
+    // (api §3.5/§9-B). Checked as a single-document precondition (no ChatReport join).
+    if (conversation.blocked === true) {
+        return next(new ErrorHandler('This conversation has been blocked', 403));
+    }
+    if (conversation.status === 'closed') {
+        return next(new ErrorHandler('This conversation is closed', 409));
+    }
+
+    // Two-document write, message FIRST (schema §6); the publish is a post-commit hint.
+    const message = await Message.create({
+        conversation: conversation._id,
+        senderRole: 'customer',
+        senderUser: req.user._id,
+        type: 'text',
+        body,
+        status: 'sent',
+    });
+
+    const support = conversation.participants.find((p) => p.role === 'support');
+    if (support) support.unreadCount += 1; // bump the NON-sender (support) unread
+    conversation.lastMessage = lastMessageSnapshot(message);
+    conversation.lastMessageAt = message.createdAt;
+    await conversation.save();
+
+    publishMessage(conversation, message); // post-commit: user:<cust> + support:inbox
+
+    res.status(201).json({ success: true, message: message.serialize() });
+});
+
+// POST /api/v1/chat/conversations/:id/read — mark read (drives read receipts). §3.6
+exports.markRead = asyncErrorHandler(async (req, res, next) => {
+    let upToMessageId = null;
+    if (req.body.upToMessageId !== undefined && req.body.upToMessageId !== null && req.body.upToMessageId !== '') {
+        const candidate = str(req.body.upToMessageId);
+        if (!mongoose.isValidObjectId(candidate)) {
+            return next(new ErrorHandler('Invalid upToMessageId', 400));
+        }
+        upToMessageId = candidate;
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    const lastReadMessageId = await markConversationRead(conversation, 'customer', req.user._id, upToMessageId);
+
+    // ONE watermark receipt to the support channel (the sender of the read messages).
+    // The REST response returns the SAME lastReadMessageId so REST and SSE agree (R4).
+    publishReceipt(conversation, { messageId: lastReadMessageId, status: 'read', actorRole: 'customer' });
+
+    res.status(200).json({
+        success: true,
+        conversation: conversation.serialize(req.user._id),
+        unreadCount: 0,
+        lastReadMessageId: lastReadMessageId ? lastReadMessageId.toString() : null,
+    });
+});
+
+// POST /api/v1/chat/conversations/:id/typing — typing ping (ephemeral). §3.7
+exports.typing = asyncErrorHandler(async (req, res, next) => {
+    if (typeof req.body.isTyping !== 'boolean') {
+        return next(new ErrorHandler('isTyping must be a boolean', 400));
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // WAVE-4 hardening (auth-audit LOW #2): customer typing follows the SAME gates as
+    // §3.5 send (same precedence/messages) — a blocked customer must be fully silenced
+    // (no typing pings leaking to support:inbox; otherwise block is bypassable for the
+    // typing channel), and a closed thread accepts neither send nor typing. Admin typing
+    // (§4.6) is intentionally NOT gated, mirroring the un-gated admin send. This adds a
+    // 403/409 to the §3.7 contract's documented error set (was 400/404/429/401) — recorded
+    // for amendment; test-engineer asserts the FINAL behavior.
+    if (conversation.blocked === true) {
+        return next(new ErrorHandler('This conversation has been blocked', 403));
+    }
+    if (conversation.status === 'closed') {
+        return next(new ErrorHandler('This conversation is closed', 409));
+    }
+
+    // Ephemeral: nothing persisted. Server derives senderRole/userId/conversationId; the
+    // body carried only { isTyping } (R8). The per-(user,conversation) publish collapse
+    // is realtime-engineer's WAVE 2 throttle (realtime §4); chatTypingLimiter is at the route.
+    publishTyping(conversation, { senderRole: 'customer', isTyping: req.body.isTyping });
+
+    res.status(202).json({ success: true });
+});
+
+// POST /api/v1/chat/conversations/:id/report — report (trust & safety). §3.8
+exports.reportConversation = asyncErrorHandler(async (req, res, next) => {
+    const { reason, details } = validateReportBody(req); // 400 before lookup
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    // Owner-scoped; no status precondition (a closed conversation can still be reported).
+    const conversation = await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // A customer reports the SUPPORT side. The ChatReport model is reported-party-centric
+    // (reportedRole = which side is reported; reporter = who filed it) — see the
+    // contract-ambiguity note in the handoff. Reporting does NOT mutate the conversation.
+    await ChatReport.create({
+        conversation: conversation._id,
+        reportedRole: 'support',
+        reportedUser: null,
+        reporter: req.user._id,
+        reason,
+        details,
+        status: 'open',
+    });
+
+    res.status(201).json({ success: true });
+});
+
+// ============================================================================
+// SUPPORT (admin) endpoints — isAuthenticatedUser + authorizeRoles('admin').
+// Shared Support identity: no per-row ownership; support party resolved by
+// role==='support' (user:null); sent messages persist senderUser:null (api §9-A).
+// ============================================================================
+
+// GET /api/v1/admin/chat/conversations — support inbox (+ search). §4.1
+exports.adminListConversations = asyncErrorHandler(async (req, res, next) => {
+    const { items, hasMore, nextCursor } = await queryConversationList(req, {});
+
+    res.status(200).json({
+        success: true,
+        count: items.length,
+        conversations: items.map(serializeForSupport),
+        nextCursor,
+        hasMore,
+    });
+});
+
+// GET /api/v1/admin/chat/conversations/:id — any conversation. §4.2
+exports.adminGetConversation = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    res.status(200).json({ success: true, conversation: serializeForSupport(conversation) });
+});
+
+// GET /api/v1/admin/chat/conversations/:id/messages — history. §4.3
+exports.adminGetMessages = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // deletedFor filter uses the admin's id (support context).
+    const { items, hasMore, nextCursor } = await queryMessageHistory(req, conversation._id, req.user._id);
+
+    res.status(200).json({
+        success: true,
+        count: items.length,
+        messages: items.map((m) => m.serialize()),
+        nextCursor,
+        hasMore,
+    });
+});
+
+// POST /api/v1/admin/chat/conversations/:id/messages — reply as support. §4.4
+// NOT blocked-gated (an admin may respond to a blocked thread). 409 if closed.
+exports.adminSendMessage = asyncErrorHandler(async (req, res, next) => {
+    const body = validateSendBody(req); // 400 before lookup
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    if (conversation.status === 'closed') {
+        return next(new ErrorHandler('This conversation is closed', 409));
+    }
+
+    // Shared Support identity: senderUser stays null (api §9-A).
+    const message = await Message.create({
+        conversation: conversation._id,
+        senderRole: 'support',
+        senderUser: null,
+        type: 'text',
+        body,
+        status: 'sent',
+    });
+
+    const customer = conversation.participants.find((p) => p.role === 'customer');
+    if (customer) customer.unreadCount += 1; // bump the NON-sender (customer) unread
+    conversation.lastMessage = lastMessageSnapshot(message);
+    conversation.lastMessageAt = message.createdAt;
+    await conversation.save();
+
+    publishMessage(conversation, message); // post-commit: user:<cust> + support:inbox
+
+    res.status(201).json({ success: true, message: message.serialize() });
+});
+
+// POST /api/v1/admin/chat/conversations/:id/read — support marks read. §4.5
+exports.adminMarkRead = asyncErrorHandler(async (req, res, next) => {
+    let upToMessageId = null;
+    if (req.body.upToMessageId !== undefined && req.body.upToMessageId !== null && req.body.upToMessageId !== '') {
+        const candidate = str(req.body.upToMessageId);
+        if (!mongoose.isValidObjectId(candidate)) {
+            return next(new ErrorHandler('Invalid upToMessageId', 400));
+        }
+        upToMessageId = candidate;
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // Shared Support reads -> actor user is null (api §9-A).
+    const lastReadMessageId = await markConversationRead(conversation, 'support', null, upToMessageId);
+
+    // ONE watermark receipt to the customer's channel (the sender of the read messages).
+    publishReceipt(conversation, { messageId: lastReadMessageId, status: 'read', actorRole: 'support' });
+
+    res.status(200).json({
+        success: true,
+        conversation: serializeForSupport(conversation),
+        unreadCount: 0,
+        lastReadMessageId: lastReadMessageId ? lastReadMessageId.toString() : null,
+    });
+});
+
+// POST /api/v1/admin/chat/conversations/:id/typing — support typing. §4.6
+exports.adminTyping = asyncErrorHandler(async (req, res, next) => {
+    if (typeof req.body.isTyping !== 'boolean') {
+        return next(new ErrorHandler('isTyping must be a boolean', 400));
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // Frame: { conversationId, userId:null, senderRole:'support', isTyping } to user:<cust>.
+    publishTyping(conversation, { senderRole: 'support', isTyping: req.body.isTyping });
+
+    res.status(202).json({ success: true });
+});
+
+// PATCH /api/v1/admin/chat/conversations/:id — close / reopen / block / unblock. §4.7
+exports.adminUpdateConversation = asyncErrorHandler(async (req, res, next) => {
+    const hasStatus = req.body.status !== undefined && req.body.status !== null && req.body.status !== '';
+    const hasBlocked = req.body.blocked !== undefined;
+
+    if (!hasStatus && !hasBlocked) {
+        return next(new ErrorHandler('Provide status and/or blocked', 400));
+    }
+
+    let status = null;
+    if (hasStatus) {
+        status = str(req.body.status);
+        if (!CONV_STATUSES.includes(status)) {
+            return next(new ErrorHandler(`status must be one of: ${CONV_STATUSES.join(', ')}`, 400));
+        }
+    }
+    if (hasBlocked && typeof req.body.blocked !== 'boolean') {
+        return next(new ErrorHandler('blocked must be a boolean', 400));
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    if (hasStatus) conversation.status = status;
+    if (hasBlocked) {
+        conversation.blocked = req.body.blocked;
+        // blocked + blockedAt move together (schema §6): set on block, clear on unblock.
+        conversation.blockedAt = req.body.blocked ? new Date() : null;
+    }
+
+    try {
+        await conversation.save();
+    } catch (err) {
+        // Reopen collides with the { customer } partial-unique index when the customer
+        // already has another open conversation (api §4.7).
+        if (err && err.code === 11000) {
+            return next(new ErrorHandler('Customer already has an open conversation', 409));
+        }
+        return next(err);
+    }
+
+    res.status(200).json({ success: true, conversation: serializeForSupport(conversation) });
+});
+
+// POST /api/v1/admin/chat/conversations/:id/report — support files a report. §4.8
+exports.adminReportConversation = asyncErrorHandler(async (req, res, next) => {
+    const { reason, details } = validateReportBody(req); // 400 before lookup
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // Support reports the CUSTOMER side. reportedUser = the conversation's customer;
+    // reporter = the authenticated admin (api §4.8). Does not auto-block (use §4.7).
+    await ChatReport.create({
+        conversation: conversation._id,
+        reportedRole: 'customer',
+        reportedUser: conversation.customer,
+        reporter: req.user._id,
+        reason,
+        details,
+        status: 'open',
+    });
+
+    res.status(201).json({ success: true });
+});
