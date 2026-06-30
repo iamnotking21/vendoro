@@ -649,6 +649,21 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
   attachment` for non-image/video files (XSS guard), and PDF.js is a heavy dependency — files keep their
   clean download chip. Revisit if a sandboxed canvas preview is funded.
 
+## §P3 — Voice messages + multi-instance presence
+- **Voice / audio** (no new route — reuses the attachment pipeline): allowlist gains `audio/ogg`,
+  `audio/mpeg` (MP3), and `audio/webm`. Magic-byte detection: Ogg `OggS`, MP3 `ID3`/frame-sync; WebM
+  shares the EBML signature with video, so the audio-vs-video split is the **allowlisted declared
+  subtype** (`audio/webm` → audio; else video) — same container-confirmed/subtype-trusted pattern as
+  zip/OOXML. New attachment `type:'audio'` (enums) + a 25 MB class cap (`CHAT_ATTACH_AUDIO_MAX_BYTES`).
+  Served **inline** (`<audio>` element). Send type-derivation: all-audio → `type:'audio'`. Frontend:
+  MediaRecorder voice capture in the composer + an `<audio>` player.
+- **Multi-instance presence** (no contract change): `presenceTracker` counters now live in a SHARED
+  Redis store when `REDIS_URL` is set (`presence:user:<id>`, `presence:support:agents`, `presence:
+  lastseen:<id>`). Online/offline transition frames key off the **atomic INCR/DECR return value**, so
+  exactly one instance publishes regardless of which instance the socket lands on; with no Redis the
+  same logic runs in-memory (single-instance). The frame shapes (§2.4) are unchanged. Known caveat: a
+  process that dies without firing onDisconnect leaks its counters — heartbeat-TTL hardening is a follow-up.
+
 ## §P1-B — Offline notifications (no new route)
 - Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
   email the customer IFF OFFLINE (`presenceTracker.isOnline` false) AND not muted (P1-D) AND a

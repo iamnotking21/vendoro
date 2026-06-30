@@ -159,14 +159,14 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
     // unchanged — each conversation's customer presence rides the inbox REST response,
     // keeping this snapshot O(1).
     const ready = { ts: Date.now(), unreadCount };
-    if (!isSupport) ready.supportOnline = presenceTracker.isSupportOnline();
+    if (!isSupport) ready.supportOnline = await presenceTracker.isSupportOnline();
     stream.send('ready', ready);
 
     // Presence (realtime §5): this open chat stream makes the user reachable. Tracked
     // here (not in openStream) so presence stays chat-scoped and off the shared
     // order/admin streams. Called AFTER the `ready` send so the connecting client's
     // own snapshot isn't racing its own transition frame.
-    presenceTracker.onConnect(userId, req.user.role);
+    await presenceTracker.onConnect(userId, req.user.role);
 
     // One handler maps each {event,data} bus frame onto the matching named SSE event.
     // The bus `data` is ALREADY the byte-identical serialized shape (chatEvents.js /
@@ -212,6 +212,7 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
         // EVERY channel this connection bound, and fire the presence disconnect (which
         // publishes offline/last-seen on the last stream close).
         stream.onClose(() => unsubscribers.forEach((fn) => fn()));
+        // best-effort, fire-and-forget on teardown (internally swallows store errors).
         presenceTracker.onDisconnect(userId, req.user.role);
         res.end();
     });

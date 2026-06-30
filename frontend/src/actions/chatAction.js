@@ -248,6 +248,7 @@ const deriveType = (attachments) => {
     if (!attachments.length) return 'text';
     if (attachments.every((a) => a.type === 'image')) return 'image';
     if (attachments.every((a) => a.type === 'video')) return 'video'; // P2-D
+    if (attachments.every((a) => a.type === 'audio')) return 'audio'; // P3 voice
     return 'file';
 };
 

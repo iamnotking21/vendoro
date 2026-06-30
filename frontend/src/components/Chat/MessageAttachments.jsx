@@ -81,6 +81,20 @@ const MessageAttachments = ({ attachments = [], mine = false, dimmed = false }) 
                             />
                         );
                     }
+                    if (att.type === 'audio') {
+                        // Inline audio / voice-message player (P3). Same-origin url + nosniff.
+                        return (
+                            // eslint-disable-next-line jsx-a11y/media-has-caption
+                            <audio
+                                key={att.id}
+                                src={att.url}
+                                controls
+                                preload="metadata"
+                                aria-label={`Voice message ${att.filename || ''}`}
+                                className="block max-w-[16rem] sm:max-w-[18rem]"
+                            />
+                        );
+                    }
                     if (att.type === 'image') {
                         // Reserve intrinsic aspect when known (avoids layout shift).
                         const ratioStyle =

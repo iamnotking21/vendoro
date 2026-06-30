@@ -31,10 +31,11 @@ const chatAttachmentSchema = new mongoose.Schema({
         enum: ['customer', 'support'],
         required: true,
     },
-    // Derived from the validated mimeType at upload: 'image', 'video' (P2-D), or 'file'.
+    // Derived from the validated mimeType at upload: 'image', 'video' (P2-D), 'audio' (P3),
+    // or 'file'.
     type: {
         type: String,
-        enum: ['image', 'video', 'file'],
+        enum: ['image', 'video', 'audio', 'file'],
         required: true,
     },
     // INTERNAL backing-store handle — the GridFS file _id (hex). NEVER serialized.

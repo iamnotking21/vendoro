@@ -7,6 +7,7 @@ import MessageAttachments from './MessageAttachments';
 
 const image = (id, name) => ({ id, type: 'image', url: `/api/v1/chat/attachments/${id}`, filename: name, mimeType: 'image/png', size: 1000, width: 800, height: 600 });
 const video = (id, name) => ({ id, type: 'video', url: `/api/v1/chat/attachments/${id}`, filename: name, mimeType: 'video/mp4', size: 5000, width: null, height: null });
+const audio = (id, name) => ({ id, type: 'audio', url: `/api/v1/chat/attachments/${id}`, filename: name, mimeType: 'audio/webm', size: 2000, width: null, height: null });
 
 describe('MessageAttachments — video', () => {
     it('renders an inline video player at the serve url', () => {
@@ -14,6 +15,16 @@ describe('MessageAttachments — video', () => {
         const player = screen.getByLabelText(/video attachment clip\.mp4/i);
         expect(player.tagName).toBe('VIDEO');
         expect(player).toHaveAttribute('src', '/api/v1/chat/attachments/v1');
+        expect(player).toHaveAttribute('controls');
+    });
+});
+
+describe('MessageAttachments — audio (voice message)', () => {
+    it('renders an inline audio player at the serve url', () => {
+        render(<MessageAttachments attachments={[audio('a1', 'voice.webm')]} />);
+        const player = screen.getByLabelText(/voice message voice\.webm/i);
+        expect(player.tagName).toBe('AUDIO');
+        expect(player).toHaveAttribute('src', '/api/v1/chat/attachments/a1');
         expect(player).toHaveAttribute('controls');
     });
 });

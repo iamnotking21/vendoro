@@ -363,3 +363,8 @@ All M1–M5 read shapes are covered by the **existing** Conversation/Message ind
 - **P2-D video:** attachment `type` enum gains `'video'` on `ChatAttachment`, the `Message.attachments[]`
   snapshot, and `Message.type` (message-level). Validation adds mp4/webm magic-byte detection + a 50 MB
   video class cap; the route parser ceiling is the largest class cap. Served inline. No new index.
+- **P3 voice/audio:** attachment `type` enum gains `'audio'` (same three places). Validation adds
+  ogg/mp3 magic bytes + EBML-with-`audio/webm`-declared → audio; 25 MB audio class cap. Served inline.
+- **Multi-instance presence:** `presenceTracker` reads/writes SHARED Redis counters (`presence:user:<id>`,
+  `presence:support:agents`, `presence:lastseen:<id>`) when `REDIS_URL` is set, with the in-memory maps
+  as the single-instance fallback. Presence remains EPHEMERAL (not a document field) — schema unchanged.

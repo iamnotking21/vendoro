@@ -10,6 +10,7 @@ import EmojiEmotionsOutlinedIcon from '@mui/icons-material/EmojiEmotionsOutlined
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
 import AttachmentTray from './AttachmentTray';
 import CameraCapture from './CameraCapture';
+import VoiceRecorder from './VoiceRecorder';
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, replyQuoteText, CHAT_EMOJIS } from './chatUtils';
 
 // P2-D: the device camera is only offered where the API exists (https/localhost + a camera).
@@ -361,6 +362,11 @@ const ChatComposer = ({
                     >
                         <PhotoCameraOutlinedIcon sx={{ fontSize: 20 }} aria-hidden="true" />
                     </button>
+                )}
+
+                {/* P3 voice messages — VoiceRecorder self-gates on MediaRecorder support. */}
+                {showAttach && (
+                    <VoiceRecorder onCapture={(file) => addFiles([file])} disabled={disabled} />
                 )}
 
                 {closed ? (

@@ -43,6 +43,7 @@ export const previewText = (conv) => {
     const type = lm?.type;
     if (type === 'image') return '📷 Photo';
     if (type === 'video') return '🎥 Video';
+    if (type === 'audio') return '🎤 Voice message';
     if (type === 'file') return '📎 Attachment';
     return 'No messages yet';
 };
@@ -148,6 +149,7 @@ export const fmtBytes = (bytes) => {
 // these drive the file-picker `accept` filter + the optimistic image/file split.
 export const ATTACHMENT_IMAGE_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 export const ATTACHMENT_VIDEO_MIME = ['video/mp4', 'video/webm']; // P2-D
+export const ATTACHMENT_AUDIO_MIME = ['audio/webm', 'audio/ogg', 'audio/mpeg']; // P3 voice
 export const ATTACHMENT_FILE_MIME = [
     'application/pdf',
     'application/msword', // .doc
@@ -161,6 +163,7 @@ export const ATTACHMENT_FILE_MIME = [
 export const ATTACHMENT_ALLOWED_MIME = [
     ...ATTACHMENT_IMAGE_MIME,
     ...ATTACHMENT_VIDEO_MIME,
+    ...ATTACHMENT_AUDIO_MIME,
     ...ATTACHMENT_FILE_MIME,
 ];
 
@@ -169,6 +172,7 @@ export const ATTACHMENT_ALLOWED_MIME = [
 export const ATTACHMENT_ACCEPT = [
     '.png', '.jpg', '.jpeg', '.webp', '.gif',
     '.mp4', '.webm',
+    '.mp3', '.ogg',
     '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.csv', '.zip',
     ...ATTACHMENT_ALLOWED_MIME,
 ].join(',');

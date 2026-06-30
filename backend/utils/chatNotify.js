@@ -30,7 +30,7 @@ function messagePreview(message) {
 async function emailCustomerIfOffline(conversation, message) {
     const customerId = conversation.customer;
     if (!customerId) return;
-    if (presence.isOnline(customerId)) return; // reachable live → no email
+    if (await presence.isOnline(customerId)) return; // reachable live → no email
     const customerParty = (conversation.participants || []).find((p) => p.role === 'customer');
     if (customerParty && customerParty.notificationsMuted) return; // muted (P1-D)
 
@@ -54,7 +54,7 @@ async function emailCustomerIfOffline(conversation, message) {
 async function emailSupportIfOffline(conversation, message) {
     const to = process.env.CHAT_SUPPORT_NOTIFY_EMAIL;
     if (!to) return;                       // no support distribution configured
-    if (presence.isSupportOnline()) return; // an agent is staffing support → no email
+    if (await presence.isSupportOnline()) return; // an agent is staffing support → no email
     const templateId = process.env.CHAT_NOTIFY_TEMPLATE_ID;
     if (!templateId) return;
 

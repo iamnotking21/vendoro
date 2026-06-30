@@ -13,9 +13,10 @@ const ErrorHandler = require('./errorHandler');
 const IMAGE_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_IMAGE_MAX_BYTES, 10) || 10 * 1024 * 1024; // 10 MB
 const FILE_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_FILE_MAX_BYTES, 10) || 25 * 1024 * 1024;   // 25 MB
 const VIDEO_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_VIDEO_MAX_BYTES, 10) || 50 * 1024 * 1024; // 50 MB (P2-D)
+const AUDIO_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_AUDIO_MAX_BYTES, 10) || 25 * 1024 * 1024; // 25 MB (P3 voice)
 // The route-level multipart parser ceiling (busboy fileSize) is the LARGEST class cap, so a
 // legitimately-large video isn't truncated before enforceSizeCap can apply the per-class cap.
-const UPLOAD_MAX_BYTES = Math.max(IMAGE_MAX_BYTES, FILE_MAX_BYTES, VIDEO_MAX_BYTES);
+const UPLOAD_MAX_BYTES = Math.max(IMAGE_MAX_BYTES, FILE_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES);
 
 // --- allowlist (api §P1-A.5) -------------------------------------------------------
 // Images are FULLY determined by magic bytes -> the declared header is ignored entirely.
@@ -62,7 +63,12 @@ const SIG = {
     webp: [0x57, 0x45, 0x42, 0x50],              // WEBP (at offset 8)
     ftyp: [0x66, 0x74, 0x79, 0x70],              // 'ftyp' (ISO-BMFF / MP4, at offset 4) — P2-D
     ebml: [0x1a, 0x45, 0xdf, 0xa3],              // EBML header (WebM/Matroska) — P2-D
+    ogg: [0x4f, 0x67, 0x67, 0x53],               // 'OggS' (Ogg container) — P3 audio
+    id3: [0x49, 0x44, 0x33],                     // 'ID3' (MP3 with ID3v2 tag) — P3 audio
 };
+
+// MP3 MPEG-audio frame sync (no ID3 tag): 0xFF followed by a frame-sync second byte.
+const isMp3FrameSync = (buf) => buf.length >= 2 && buf[0] === 0xff && [0xfb, 0xf3, 0xf2, 0xfa].includes(buf[1]);
 
 // Returns a coarse container token from the bytes, or null when nothing matches.
 function detect(buf) {
@@ -73,6 +79,11 @@ function detect(buf) {
     if (startsWith(buf, SIG.pdf)) return 'pdf';
     if (startsWith(buf, SIG.zipLocal) || startsWith(buf, SIG.zipEmpty) || startsWith(buf, SIG.zipSpan)) return 'zip';
     if (startsWith(buf, SIG.ole)) return 'ole';
+    // Audio (P3): Ogg + MP3 have distinct signatures. (WebM/Matroska EBML is shared with
+    // video; the audio-vs-video split for EBML is by the allowlisted declared subtype below,
+    // mirroring the zip/OOXML container handling.)
+    if (startsWith(buf, SIG.ogg)) return 'ogg';
+    if (startsWith(buf, SIG.id3) || isMp3FrameSync(buf)) return 'mp3';
     // Video (P2-D): MP4/ISO-BMFF carries 'ftyp' at offset 4; WebM/Matroska starts with EBML.
     if (startsWith(buf, SIG.ftyp, 4)) return 'mp4';
     if (startsWith(buf, SIG.ebml)) return 'webm';
@@ -129,11 +140,24 @@ function validateUpload(buffer, declaredMime) {
     if (det === 'pdf') {
         return { type: 'file', mimeType: 'application/pdf' };
     }
+    // Audio (P3) — Ogg + MP3 are authoritative from the bytes.
+    if (det === 'ogg') {
+        return { type: 'audio', mimeType: 'audio/ogg' };
+    }
+    if (det === 'mp3') {
+        return { type: 'audio', mimeType: 'audio/mpeg' };
+    }
     // Video (P2-D) — authoritative from the bytes; declared header ignored.
     if (det === 'mp4') {
         return { type: 'video', mimeType: 'video/mp4' };
     }
     if (det === 'webm') {
+        // EBML container confirmed; the audio-vs-video split is the allowlisted declared
+        // subtype (the player element is sandboxed either way — nosniff + stored mimeType).
+        // MediaRecorder voice notes arrive as audio/webm; everything else stays video/webm.
+        if (declared === 'audio/webm') {
+            return { type: 'audio', mimeType: 'audio/webm' };
+        }
         return { type: 'video', mimeType: 'video/webm' };
     }
     if (det === 'zip') {
@@ -168,9 +192,14 @@ function validateUpload(buffer, declaredMime) {
 }
 
 // Per-class size cap (api §P1-A.5). Run AFTER validateUpload so the class is known.
+const CLASS_CAP = {
+    image: IMAGE_MAX_BYTES,
+    video: VIDEO_MAX_BYTES,
+    audio: AUDIO_MAX_BYTES,
+    file: FILE_MAX_BYTES,
+};
 function enforceSizeCap(type, size) {
-    // eslint-disable-next-line no-nested-ternary
-    const cap = type === 'image' ? IMAGE_MAX_BYTES : (type === 'video' ? VIDEO_MAX_BYTES : FILE_MAX_BYTES);
+    const cap = CLASS_CAP[type] || FILE_MAX_BYTES;
     if (size > cap) {
         throw new ErrorHandler('Attachment is too large', 413);
     }
@@ -224,5 +253,6 @@ module.exports = {
     IMAGE_MAX_BYTES,
     FILE_MAX_BYTES,
     VIDEO_MAX_BYTES,
+    AUDIO_MAX_BYTES,
     UPLOAD_MAX_BYTES,
 };

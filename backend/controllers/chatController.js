@@ -276,8 +276,10 @@ async function resolveSendPayload(req, senderRole) {
     // 'video' (P2-D), anything mixed/other -> 'file'. The client-sent `type` is ignored.
     // eslint-disable-next-line no-nested-ternary
     const type = docs.every((d) => d.type === 'image') ? 'image'
+        // eslint-disable-next-line no-nested-ternary
         : docs.every((d) => d.type === 'video') ? 'video'
-            : 'file';
+            : docs.every((d) => d.type === 'audio') ? 'audio' // P3 voice
+                : 'file';
     return { body, type, attachmentDocs: docs, replyToId };
 }
 
@@ -1047,9 +1049,9 @@ exports.serveAttachment = asyncErrorHandler(async (req, res, next) => {
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.setHeader(
         'Content-Disposition',
-        // image + video render inline (the <img>/<video> element streams them); every
-        // other file class is forced to download (nosniff + attachment) — the XSS guard.
-        attachment.type === 'image' || attachment.type === 'video'
+        // image/video/audio render inline (the <img>/<video>/<audio> element streams them);
+        // every other file class is forced to download (nosniff + attachment) — the XSS guard.
+        ['image', 'video', 'audio'].includes(attachment.type)
             ? 'inline'
             : `attachment; filename="${attachment.filename}"`,
     );

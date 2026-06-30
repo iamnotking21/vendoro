@@ -50,6 +50,10 @@ const PDF_BUF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n', 'latin1');
 // Video fixtures (P2-D): MP4 carries 'ftyp' at offset 4; WebM starts with the EBML header.
 const MP4_BUF = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(16, 0)]);
 const WEBM_BUF = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(28, 0)]);
+// Audio fixtures (P3): Ogg ('OggS'), MP3 ('ID3'), and a WebM container declared audio/webm.
+const OGG_BUF = Buffer.concat([Buffer.from('OggS', 'latin1'), Buffer.alloc(28, 0)]);
+const MP3_BUF = Buffer.concat([Buffer.from('ID3', 'latin1'), Buffer.alloc(29, 0)]);
+const WEBM_AUDIO_BUF = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(28, 0)]);
 // A file declared image/png whose bytes are really SVG (with an inline <script>) — the
 // stored-XSS spoof the magic-byte gate must reject with 415.
 const SVG_SPOOF = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8');
@@ -414,6 +418,48 @@ describe('P2-D video attachments', () => {
         expect(send.status).toBe(201);
         expect(send.body.message.type).toBe('video');
         expect(send.body.message.attachments[0].type).toBe('video');
+    });
+});
+
+// ============================================================================
+// P3 — voice / audio attachments (ogg / mp3 / webm-audio)
+// ============================================================================
+describe('P3 audio attachments', () => {
+    it('accepts an Ogg → type:audio, audio/ogg', async () => {
+        const user = await createUser();
+        const res = await uploadCustomer(user, OGG_BUF, { filename: 'voice.ogg', contentType: 'audio/ogg' });
+        expect(res.status).toBe(201);
+        expect(res.body.attachment.type).toBe('audio');
+        expect(res.body.attachment.mimeType).toBe('audio/ogg');
+    });
+
+    it('accepts an MP3 (ID3) → type:audio, audio/mpeg', async () => {
+        const user = await createUser();
+        const res = await uploadCustomer(user, MP3_BUF, { filename: 'clip.mp3', contentType: 'audio/mpeg' });
+        expect(res.status).toBe(201);
+        expect(res.body.attachment.type).toBe('audio');
+        expect(res.body.attachment.mimeType).toBe('audio/mpeg');
+    });
+
+    it('a WebM declared audio/webm is stored as audio (MediaRecorder voice note); declared video stays video', async () => {
+        const user = await createUser();
+        const asAudio = await uploadCustomer(user, WEBM_AUDIO_BUF, { filename: 'voice.webm', contentType: 'audio/webm' });
+        const asVideo = await uploadCustomer(user, WEBM_AUDIO_BUF, { filename: 'clip.webm', contentType: 'video/webm' });
+        expect(asAudio.body.attachment.type).toBe('audio');
+        expect(asAudio.body.attachment.mimeType).toBe('audio/webm');
+        expect(asVideo.body.attachment.type).toBe('video');
+    });
+
+    it('serves a bound audio inline and a send of all-audio derives type:audio', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const up = await uploadCustomer(user, OGG_BUF, { filename: 'voice.ogg', contentType: 'audio/ogg' });
+        const send = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user)).send({ attachments: [up.body.attachment.id] });
+        expect(send.body.message.type).toBe('audio');
+
+        const res = await request(app).get(`/api/v1/chat/attachments/${up.body.attachment.id}`).set('Cookie', cookieFor(user)).buffer(true);
+        expect(res.headers['content-type']).toBe('audio/ogg');
+        expect(res.headers['content-disposition']).toBe('inline');
     });
 });
 

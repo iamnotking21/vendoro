@@ -40,7 +40,7 @@ const attachmentSnapshotSchema = new mongoose.Schema({
         ref: 'ChatAttachment',
         required: true,
     },
-    type: { type: String, enum: ['image', 'video', 'file'], required: true },
+    type: { type: String, enum: ['image', 'video', 'audio', 'file'], required: true },
     filename: { type: String, required: true, trim: true, maxlength: 255 },
     mimeType: { type: String, required: true },
     size: { type: Number, required: true, min: 0 },
@@ -105,7 +105,7 @@ const messageSchema = new mongoose.Schema({
     // bound attachments (api §P1-A.3 #4): all-image -> 'image', any non-image -> 'file'.
     type: {
         type: String,
-        enum: ['text', 'image', 'video', 'file', 'system'],
+        enum: ['text', 'image', 'video', 'audio', 'file', 'system'],
         default: 'text',
     },
     body: {
