@@ -19,11 +19,12 @@ import LockOpenIcon from '@mui/icons-material/LockOpen';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import MetaData from '../Layouts/MetaData';
 import useChatStream from '../../hooks/useChatStream';
+import useChatDesktopNotifications from '../../hooks/useChatDesktopNotifications';
 import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
 import PresenceIndicator from './PresenceIndicator';
-import { conversationTitle, REPORT_REASONS } from './chatUtils';
+import { conversationTitle, REPORT_REASONS, buildReplyPreview } from './chatUtils';
 import {
     listConversations,
     loadMoreConversations,
@@ -31,6 +32,7 @@ import {
     loadMessages,
     loadOlderMessages,
     sendMessage,
+    uploadAttachment,
     retryMessage,
     discardMessage,
     markRead,
@@ -92,9 +94,13 @@ const AdminChatInbox = () => {
     const [reportOpen, setReportOpen] = useState(false);
     const [reportReason, setReportReason] = useState('spam');
     const [reportDetails, setReportDetails] = useState('');
+    // P1-C quote-reply target (surface-local; cleared on send + thread switch — see below).
+    const [replyingTo, setReplyingTo] = useState(null);
 
     // Live SSE multiplex into the slice while this page is mounted.
     useChatStream();
+    // P1-B desktop notification for incoming customer messages while the tab is unfocused.
+    useChatDesktopNotifications(VIEWER_ROLE);
 
     const conversations = useSelector(selectConversations);
     const activeId = useSelector(selectActiveId);
@@ -148,6 +154,9 @@ const AdminChatInbox = () => {
         }
         prevActiveIdRef.current = activeId;
     }, [activeId]);
+
+    // Clear any active quote-reply when switching threads (P1-C, draft-scoped).
+    useEffect(() => { setReplyingTo(null); }, [activeId]);
 
     // --- list fetch (mount + debounced search + status filter) --------------
     useEffect(() => {
@@ -262,13 +271,24 @@ const AdminChatInbox = () => {
         </div>
     );
 
+    const replyOptions = () =>
+        (replyingTo ? { replyTo: replyingTo.id, replyPreview: buildReplyPreview(replyingTo) } : {});
+
     const threadFooter = (
         <ChatComposer
+            conversationId={activeId}
             blocked={blocked}
             closed={closed}
             sending={sending}
             placeholder="Reply to the customer…"
-            onSend={(body) => dispatch(sendMessage(activeId, body, SCOPE))}
+            replyingTo={replyingTo}
+            replyAuthorLabel={replyingTo && replyingTo.senderRole === VIEWER_ROLE ? 'your message' : 'the customer'}
+            onCancelReply={() => setReplyingTo(null)}
+            onSend={(body, attachments = []) => {
+                dispatch(sendMessage(activeId, body, SCOPE, attachments, replyOptions()));
+                setReplyingTo(null);
+            }}
+            onUpload={(file, onProgress) => dispatch(uploadAttachment(SCOPE, file, onProgress))}
             onTyping={(isTyping) => dispatch(sendTyping(activeId, isTyping, SCOPE))}
         />
     );
@@ -318,8 +338,9 @@ const AdminChatInbox = () => {
                             hasMore={hasMore}
                             typingLabel={typingLabel}
                             onLoadOlder={() => cursor && dispatch(loadOlderMessages(activeId, cursor, {}, SCOPE))}
-                            onRetry={(m) => dispatch(retryMessage(activeId, m.id, m.body, SCOPE))}
+                            onRetry={(m) => dispatch(retryMessage(activeId, m.id, m.body, SCOPE, m.attachments, m.replyTo ? { replyTo: m.replyTo, replyPreview: m.replyPreview } : {}))}
                             onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
+                            onReply={(m) => setReplyingTo(m)}
                             header={threadHeader}
                             footer={threadFooter}
                         />

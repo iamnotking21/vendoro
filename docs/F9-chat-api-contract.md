@@ -3,6 +3,8 @@
 Owner: `api-architect`. Status: **FROZEN — 2026-06-29.** All §9 reconciliation items are resolved (see §9 + changelog). This is the WAVE-1 sync contract `backend-engineer` (implements) and `frontend-architect` (codes against) bind to. Any change after this date requires a recorded amendment here first.
 Coordinates with: `realtime-engineer` (SSE frame parity, §8), `auth-engineer` / `security-hardening-expert` (block/report + rate-limit), `database-architect` (consumes the frozen `serialize()` shapes; owns the one coordinated schema amendment in §9-B).
 
+> **P1-A addendum (attachments) — appended 2026-06-29, see §P1-A.** WAVE P1.0 adds the self-hosted upload + serve + send-with-attachment surface on top of this frozen MVP. The frozen MVP §0–§9 are UNCHANGED except for two clearly-marked, additive pointer notes on §3.5 and §4.4 (the send-body extension). The MVP REST surface is not broken: every request valid under the frozen contract stays valid.
+
 This contract defines **client→server REST only** (MVP transport = SSE-receive + REST-send). Every server→client live frame (`message` / `receipt` / `typing` / `presence`) is owned by `realtime-engineer` (`docs/F9-chat-realtime-contract.md`). Where REST triggers a publish, the boundary is called out (§8) and the frame shape is referenced, not redefined — but §8 is now reconciled to the realtime contract's final frame shapes (no drift).
 
 ## 0. Ground rules (locked, taken from existing house style — do not deviate)
@@ -84,6 +86,7 @@ Every paginated response also returns `count` (items on THIS page) to match the 
 - Persistence (states the invariant; implementation is `backend-engineer`): insert Message `{ conversation, senderRole:'customer', senderUser:req.user._id, type:'text', body, status:'sent' }`; THEN update Conversation `lastMessage`/`lastMessageAt`/bump the **support** party `unreadCount` (two-document write, message first — schema §6). The realtime `message` publish is a **post-commit hint**, never a gate (§8 / realtime §3.1).
 - Success: **201** `{ success:true, message: Message.serialize() }`.
 - Errors: 400; 404; 403 blocked; 409 closed; 429; 401.
+- *P1-A (2026-06-29, additive — see §P1-A.3): this body is extended to optionally carry `attachments: [ObjectId]` so a message can reference uploaded attachments, and `type` may then be `'image'`/`'file'`. The MVP `{ body, type:'text' }` shape is UNCHANGED and remains valid; the only relaxation is that `body` may be empty when ≥1 valid attachment is present (attachment-only message). This widens acceptance only — every request valid under the frozen MVP rule stays valid. **NON-BREAKING.***
 
 ### 3.6 `POST /api/v1/chat/conversations/:id/read` — mark read (drives read receipts)
 - Auth: `isAuthenticatedUser`. Owner-scoped.
@@ -140,6 +143,7 @@ No new field name (the key stays `unreadCount`) and **no change to the frozen `C
 - Preconditions: **404** missing/invalid id; **409** if `status==='closed'`. `blocked` does NOT gate support replies (an admin may still respond to / wind down a blocked thread).
 - Success: **201** `{ success:true, message: Message.serialize() }`.
 - Errors: 400; 404; 409 closed; 429; 401; 403 non-admin.
+- *P1-A (2026-06-29, additive — see §P1-A.3): the admin reply body gains the same optional `attachments: [ObjectId]` extension and `type:'image'|'file'`, bound to attachments uploaded via the admin upload endpoint (§P1-A.1, `uploaderRole:'support'`). The MVP `{ body, type:'text' }` shape is UNCHANGED. **NON-BREAKING.***
 
 ### 4.5 `POST /api/v1/admin/chat/conversations/:id/read` — support marks read
 - Resets the **support** party `unreadCount=0`; flips the **customer** party's messages → read; receipt `{ role:'support', user:null, at }`. Emits ONE `receipt` watermark to `user:<customerId>` (§8).
@@ -186,7 +190,7 @@ No new field name (the key stays `unreadCount`) and **no change to the frozen `C
 | 4.7 | PATCH | `/admin/chat/conversations/:id` | admin | `status?`,`blocked?` | 200 `{conversation}` | close/reopen/block/unblock; 409 reopen-conflict |
 | 4.8 | POST | `/admin/chat/conversations/:id/report` | admin | `reason`,`details?` | 201 `{success}` | → `ChatReport`, reportedRole:'customer' |
 
-16 endpoints. There is deliberately **no delivery-ack endpoint** (§9-E / realtime R5 resolution) and **no customer block endpoint** (§3.9 / §9-B).
+16 endpoints. There is deliberately **no delivery-ack endpoint** (§9-E / realtime R5 resolution) and **no customer block endpoint** (§3.9 / §9-B). *(P1-A adds 3 more — upload, admin-upload, serve — in §P1-A.5; the frozen 16 above are unchanged.)*
 
 ---
 
@@ -194,12 +198,19 @@ No new field name (the key stays `unreadCount`) and **no change to the frozen `C
 
 Add two limiters to `backend/middlewares/rateLimit.js` via the existing `makeLimiter` factory (same Redis-or-memory store, same 429-via-ErrorHandler envelope, same `DISABLE_RATE_LIMIT` test skip):
 
-| Limiter | Applies to | Proposed window / max (env-overridable) | Prefix |
+| Limiter | Applies to | Window / max (env-overridable) | Prefix |
 |---------|-----------|------------------------------------------|--------|
 | `chatSendLimiter` | §3.5, §4.4 send | 1 min / `RATE_LIMIT_CHAT_SEND_MAX` (default 30) | `rl:chatsend:` |
 | `chatTypingLimiter` | §3.7, §4.6 typing | 1 min / `RATE_LIMIT_CHAT_TYPING_MAX` (default 60) | `rl:chattyping:` |
+| `chatReportLimiter` | §3.8, §4.8 report | 15 min / `RATE_LIMIT_CHAT_REPORT_MAX` (default 10) | `rl:chatreport:` |
+| `chatUploadLimiter` | §P1-A.1 upload (customer + admin) | 1 min / `RATE_LIMIT_CHAT_UPLOAD_MAX` (default 20) | `rl:chatupload:` |
+| `chatAttachmentServeLimiter` | §P1-A.6 serve (customer + admin) | 1 min / `RATE_LIMIT_CHAT_SERVE_MAX` (default 120) | `rl:chatserve:` |
 
 The global limiter already covers the whole `/api/v1` surface; these are the per-action backstops. The typing endpoint additionally collapses to ~1 publish / 2–3s per `(user,conversation)` independent of the limiter (realtime R9: the typing POST needs the same flood protection as send because it bypasses persistence).
+
+- `chatReportLimiter` (§3.8/§4.8): a low-max abuse cap on a rare, deliberate action — stops a single client stacking duplicate `ChatReport` rows (review-queue noise / storage). Duplicate reports stay PERMITTED as audit records (dedupe deferred to Phase 2); this throttles rather than dedupes.
+- `chatUploadLimiter` (§P1-A.4): uploads are heavier than sends (GridFS write + magic-byte sniff + image probe), so the per-action cap sits **below** `chatSendLimiter`.
+- `chatAttachmentServeLimiter` (§P1-A.6): each bound image renders via its own serve request, so a thread with many images legitimately fans out — the cap is therefore **higher** than send/upload (120/min) so normal rendering is never throttled, while an id-iterating hotlink storm is still capped well below the global 600/15 min. *(Closes attachments security-audit finding F3, which had the serve route on the global limiter only.)*
 
 ## 7. Validation rules (consolidated)
 
@@ -226,6 +237,8 @@ REST endpoints trigger these publishes post-commit; the **frame shapes are realt
 Channel resolution rule (the one place the `user:null ⇒ support:inbox` mapping lives — realtime R1): the actor's recipient = the OTHER participant; customer ↔ `user:<customerId>`, support ↔ `support:inbox`. The api-architect's send/read/typing controllers resolve the recipient the SAME way realtime-engineer's `chatEvents.js` does. The api-architect does NOT design the SSE frames; this table exists so the field names (`conversationId`, `messageId`, `status`, `userId`, `senderRole`, `isTyping`) match across both contracts.
 
 **Delivery (`sent→delivered`) — §9-E / realtime R5 RESOLVED:** MVP adds **no** delivery-ack REST endpoint. The `delivered` tick, if produced at all, is handled entirely server-side by realtime-engineer via presence inference at publish time (realtime §3.3-B); if presence inference is not wired, messages stay `sent` until the read watermark flips them `read` (the read receipt still works end-to-end). Option A (a chatty per-message recipient `POST /delivery-ack`) is rejected for MVP to keep the surface minimal; revisit in Phase 2 only if a distinct pre-read "delivered" tick is required.
+
+*P1-A note: a message carrying attachments publishes the SAME `message` frame (one `Message.serialize()` shape) — the embedded `attachments[]` ride inside it, no new SSE event. See §P1-A.3.*
 
 ## 9. Reconciliation log — RESOLVED (FROZEN 2026-06-29)
 
@@ -254,3 +267,329 @@ Channel resolution rule (the one place the `user:null ⇒ support:inbox` mapping
 ---
 
 *The canonical message wire-shape is `Message.serialize()` (`backend/models/Message.js`), UNCHANGED by this contract. The REST 201 send body (`§3.5`/`§4.4` `message` key), the history rows (`§3.4`/`§4.3` `messages[]`), and the SSE `message` frame's `data` all bind to this one object — they are byte-identical. This is the sync keystone for `backend-engineer` and `frontend-architect` in WAVE 1.*
+
+---
+
+# §P1-A — Attachments addendum (WAVE P1.0, dated 2026-06-29)
+
+Owner: `api-architect`. Status: **PROPOSED — P1.1 sync contract.** This is an **additive** P1 layer on the FROZEN MVP §0–§9 above; it adds upload + serve + send-with-attachment and breaks nothing in the frozen surface. Binds with: `database-architect` (activating `Message.attachments[]` + the storage record THIS same wave — §P1-A.2), `security-hardening-expert` (the IDOR download authz §P1-A.6.4 + MIME/size hardening, verified in P1.3), `backend-engineer` (implements), `ui-component-designer` / `frontend-architect` (codes the picker + bubble against §P1-A.3/§P1-A.7).
+
+**Self-hosted, no SaaS (locked).** Backing store is a **backend-internal detail** (local disk now, GridFS/volume later) hidden entirely behind the same-origin `url`. NO presigned-S3, NO cloudinary for chat attachments (the existing `config/cloudinary.js` avatar path is untouched and NOT reused here). Same house conventions as the MVP: `{ success, ... }` / `{ success:false, message }` envelope, `ErrorHandler`, `str()` coercion, the no-existence-leak **404** discipline, the `makeLimiter` factory.
+
+**House multipart convention (matches the codebase):** uploads use **`express-fileupload`** (already globally mounted in `backend/app.js` as `app.use(fileUpload())`; `req.files`), **NOT multer**. The upload controller reads the file off `req.files.file`. (The MVP avatar flow base64s into the JSON body + cloudinary — deliberately NOT reused; binary multipart self-hosted is the P1-A path.)
+
+## §P1-A.0 — The canonical Attachment shape (agreed baseline with database-architect)
+
+The **public, serialized** Attachment (the only shape any client or SSE consumer ever sees — the storage layer is invisible):
+
+```jsonc
+// Attachment (public serialize shape) — JSON Schema (draft 2020-12)
+{
+  "$id": "ChatAttachment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "url", "filename", "mimeType", "size", "width", "height"],
+  "properties": {
+    "id":       { "type": "string", "description": "ChatAttachment _id (ObjectId hex). Also the :id in the serve url." },
+    "type":     { "enum": ["image", "file"] },
+    "url":      { "type": "string", "description": "Same-origin path: /api/v1/chat/attachments/<id>. NEVER a raw disk path / GridFS id / cloud url." },
+    "filename": { "type": "string", "description": "Sanitized original display name (basename only, ≤255, path separators & control chars stripped)." },
+    "mimeType": { "type": "string", "description": "Server-VALIDATED content type (magic-byte sniffed), from the allowlist §P1-A.5. Never the raw client-declared header." },
+    "size":     { "type": "integer", "minimum": 0, "description": "Bytes." },
+    "width":    { "type": ["integer", "null"], "description": "Pixels for type:'image', else null." },
+    "height":   { "type": ["integer", "null"], "description": "Pixels for type:'image', else null." }
+  }
+}
+```
+
+This is the shape returned by the upload 201 (`{ success:true, attachment }`) AND the shape embedded in each `Message.serialize().attachments[]` element AND therefore in the SSE `message` frame. **One serialize shape, used everywhere** (same discipline as the MVP `Message.serialize()`).
+
+### Coordination point with `database-architect` (one additive schema refinement, this wave)
+The frozen schema §3 `Attachment` subdoc placeholder is `{ url, name, mimeType, size, width, height }` (was marked "Phase 2"). To carry the agreed baseline above, the refinement is: **rename `name` → `filename`, add `id` and `type`** (and serialize `width`/`height` as `null` for non-images). Because `attachments[]` ships empty in MVP (no data exists), this is a **NON-BREAKING activation**, not a migration — exactly like the `blocked` coordinated amendment in §9-B. The two of us bind to the §P1-A.0 shape; database-architect records the subdoc + the standalone storage record (§P1-A.2) in the schema doc.
+
+## §P1-A.1 — Upload endpoints (two: customer + admin)
+
+### `POST /api/v1/chat/attachments` — customer uploads one attachment
+- Auth: `isAuthenticatedUser`. Owner-scoped to the uploader (`uploaderUser = req.user._id`, `uploaderRole = 'customer'`).
+- Content-Type: **`multipart/form-data`**, single file under field name **`file`** (one attachment per request — multiple attachments per message = multiple upload calls, then one send referencing the ids; keeps the limiter, size-cap, and error mapping per-file simple).
+- Rate limit: `chatUploadLimiter` (§P1-A.4) — 429 before the handler.
+- Behavior: validate (presence → §P1-A.5 MIME allowlist via magic-byte sniff → size cap), persist bytes to the internal store, extract `width`/`height` for images, create a **`ChatAttachment`** record (`uploaderUser`, `uploaderRole`, `mimeType`, `size`, `filename`, `width`, `height`, `storageKey`, `conversation:null`, `message:null`, `boundAt:null`), and return its serialized public shape. The attachment is **unbound** (not yet on any message) until a send references it (§P1-A.3).
+- Success: **201** `{ success:true, attachment: ChatAttachment.serialize() }` (§P1-A.0 shape; `url = /api/v1/chat/attachments/<id>`).
+- Errors (full set):
+  - **400** — no file part / empty file / field name not `file` / zero bytes → `"Please attach a file"`.
+  - **413** — file exceeds the size cap for its class (§P1-A.5) → `"Attachment is too large"`. (`express-fileupload` `limits.fileSize` + `limitHandler`, OR an explicit post-parse size check, both map to 413.)
+  - **415** — MIME type not in the allowlist, OR magic-byte sniff disagrees with the declared/extension type → `"This file type is not allowed"`.
+  - **429** — `chatUploadLimiter`.
+  - **401** — unauthenticated.
+
+### `POST /api/v1/admin/chat/attachments` — support (admin) uploads one attachment
+- Auth: `isAuthenticatedUser` + `authorizeRoles('admin')`.
+- Identical request/limits/error set to the customer upload. The record is stamped `uploaderRole:'support'` and `uploaderUser = req.user._id` (the admin's real id is kept **only** for the unbound-preview authz window in §P1-A.6.4; once bound to a message the message itself carries `senderRole:'support'`, `senderUser:null` per §9-A — the attachment record's uploader fields never appear in any serialized output).
+- Why a separate route (not just reusing the customer one): clean role gating + the `uploaderRole` stamp drives the send-time bind check (§P1-A.3) so a customer cannot attach a support-uploaded id and vice-versa.
+
+## §P1-A.2 — Storage record (standalone `ChatAttachment` collection — database-architect owns)
+
+The serve endpoint must authorize by attachment id **before any message exists** (the upload→send flow uploads first, sends second). An embedded `Message.attachments[]` cannot answer "who may read id X" at upload time (no message yet). So the **storage/authz record is a standalone `ChatAttachment` collection** (same rationale as the standalone `ChatReport` in schema §3A); `Message.attachments[]` embeds the immutable **serialized snapshot** (§P1-A.0) at send time. The embedded `id` === the `ChatAttachment._id`.
+
+Fields the API binds to (database-architect finalizes types/indexes in the schema doc):
+
+| Field | Notes |
+|-------|-------|
+| `_id` | the public `id` + the serve `:id` |
+| `uploaderUser` | uploader's `User._id` (authz: unbound-preview window) |
+| `uploaderRole` | `'customer'` \| `'support'` (send-time bind check) |
+| `type` | `'image'` \| `'file'` (derived from validated mimeType) |
+| `mimeType` `size` `filename` `width` `height` | the serialized public fields (§P1-A.0) |
+| `storageKey` | **internal** pointer (disk path / GridFS id) — NEVER serialized |
+| `conversation` | `null` until bound; set to the message's conversation on send |
+| `message` | `null` until bound; set on send |
+| `boundAt` | `null` until bound; replay/reuse guard (a bound attachment cannot be re-attached) |
+| `createdAt` | for an orphan-sweep of never-bound uploads (housekeeping; out of P1-A scope to schedule) |
+
+## §P1-A.3 — Send-with-attachment (additive extension of §3.5 / §4.4)
+
+The send body extends additively; the frozen `{ body, type:'text' }` is untouched and still valid.
+
+```jsonc
+// Extended send body — JSON Schema (additive over §3.5/§4.4)
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "body":        { "type": "string", "maxLength": 5000 },
+    "type":        { "enum": ["text", "image", "file"] },   // MVP allowed only 'text'; P1-A allows image/file
+    "attachments": {
+      "type": "array",
+      "maxItems": 10,                                        // §P1-A max attachments per message
+      "items": { "type": "string", "description": "ChatAttachment id (ObjectId hex)" }
+    }
+  }
+}
+```
+
+Rules (precedence preserves the frozen order; new checks slot into the existing **400** stage):
+1. **Body-or-attachment requirement (the one relaxation):** a message is valid iff `body` is non-empty **OR** `attachments` has ≥1 item. Empty `body` **and** empty/absent `attachments` → **400** `"Please enter a message or attach a file"`. (Frozen MVP required non-empty `body`; this only widens acceptance → NON-BREAKING. An attachment-only message is allowed with empty `body`.)
+2. `body` when present still 1–5000 (`str()`-trimmed); when attachment-only, `body` is stored as `''`.
+3. `attachments`: optional array, **max 10** ids; each must be a valid ObjectId → else 400. Empty array is treated as "no attachments".
+4. **`type` precedence / derivation:** the server DERIVES the message `type`, it does not trust the client's `type` blindly —
+   - no attachments → `type:'text'` (and a client `type` other than `'text'` → 400, exactly as MVP).
+   - ≥1 attachment, all `type:'image'` → message `type:'image'`.
+   - ≥1 attachment, any non-image (or mixed) → message `type:'file'`.
+   A client-sent `type` must be consistent with this derivation or it is ignored in favor of the derived value (the derived value is authoritative; document it so the UI can pre-render optimistically).
+5. **Bind-time ownership check (IDOR-critical, runs in the 400 stage, before persistence):** for EACH referenced id the server loads the `ChatAttachment` and requires ALL of:
+   - it exists, and
+   - `uploaderUser === req.user._id` (customer send) **/** `uploaderRole === 'support'` for §4.4 admin send, and
+   - it is **unbound** (`boundAt === null`).
+   Any failure → **400** `"One or more attachments are invalid"` (a single generic message — do not reveal which id or why, mirroring the no-leak discipline; an attacker must not learn whether an id exists or belongs to someone else). This prevents a sender attaching another user's uploaded id, and prevents re-using/replaying a bound attachment across messages.
+6. The existing **404 / 403-blocked / 409-closed** preconditions (§3.5) run UNCHANGED, after the 400 stage. Attachment-bearing customer sends are blocked/closed-gated identically to text sends. Admin sends (§4.4) remain not blocked-gated.
+7. **Persistence (invariant):** insert the Message with `type` (derived), `body`, `attachments:[...serialized snapshots]`; in the SAME post-insert step set each `ChatAttachment.conversation`/`message`/`boundAt`. THEN the §3.5/§4.4 Conversation update (lastMessage/lastMessageAt/unread). `lastMessage.body` for an attachment-only message is the empty string (the UI renders a "📎 Attachment" affordance off `type`); `lastMessage.type` carries the derived `image`/`file`.
+8. **Response & realtime UNCHANGED in shape:** **201** `{ success:true, message: Message.serialize() }` — the `attachments[]` ride inside the one canonical `Message.serialize()`, byte-identical to the SSE `message` frame (§8). No new event, no new envelope.
+- Added/changed status codes for the extended send: **400** now also covers the body-or-attachment rule (#1), `attachments` shape (#3), and the bind-time check (#5). All other codes (404/403/409/429/401) unchanged.
+
+## §P1-A.4 — Upload rate limiter
+
+Add ONE limiter via the existing `makeLimiter` factory (same store/skip/envelope as §6):
+
+| Limiter | Applies to | Window / max (env-overridable) | Prefix | Message |
+|---------|-----------|--------------------------------|--------|---------|
+| `chatUploadLimiter` | §P1-A.1 customer + admin upload | 1 min / `RATE_LIMIT_CHAT_UPLOAD_MAX` (default **20**) | `rl:chatupload:` | `"You are uploading too fast, please slow down."` |
+| `chatAttachmentServeLimiter` | §P1-A.6 customer + admin serve | 1 min / `RATE_LIMIT_CHAT_SERVE_MAX` (default **120**) | `rl:chatserve:` | `"Too many attachment requests, please slow down."` |
+
+Rationale: uploads are heavier than sends (disk write + image probe), so the per-action cap sits below `chatSendLimiter` (30). The global limiter still applies on top. `DISABLE_RATE_LIMIT=true` skips it in tests, like every other limiter. The serve endpoint (§P1-A.6) carries its own `chatAttachmentServeLimiter` (120/min — higher than upload because legitimate multi-image threads fan out into many serve reads); this closes security-audit finding F3, which had the serve route on the global limiter only.
+
+## §P1-A.5 — MIME allowlist + size caps (self-hosted)
+
+Validation is by **magic-byte sniff of the actual bytes**, NOT the client-declared `Content-Type` header or the filename extension (those are advisory; a mismatch → **415**). Allowlist:
+
+| Class (`type`) | Allowed MIME | Cap (env `RATE_LIMIT`/size override) |
+|----------------|--------------|--------------------------------------|
+| `image` | `image/png`, `image/jpeg`, `image/webp`, `image/gif` | **10 MB** (`CHAT_ATTACH_IMAGE_MAX_BYTES`, default 10485760) |
+| `file` | `application/pdf`, `application/msword` (.doc), `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (.docx), `application/vnd.ms-excel` (.xls), `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (.xlsx), `text/plain` (.txt), `text/csv` (.csv), `application/zip` (.zip) | **25 MB** (`CHAT_ATTACH_FILE_MAX_BYTES`, default 26214400) |
+
+`width`/`height` are extracted (image dimensions, e.g. via `image-size`/`sharp`) for the `image` class only; `null` for `file`.
+
+**Explicitly EXCLUDED (security — for security-hardening-expert to confirm in P1.3):** `image/svg+xml` (stored-XSS via inline `<script>` in SVG when served inline), `text/html` / `application/xhtml+xml`, `application/javascript`, and any executable (`application/x-msdownload`, `.exe`, `.sh`, `.bat`). These would be 415. Max attachments **per message = 10** (§P1-A.3 #3).
+
+## §P1-A.6 — Serving endpoint (download) — **IDOR-critical**
+
+### `GET /api/v1/chat/attachments/:id` — stream an attachment back
+- Auth: `isAuthenticatedUser`. **Single endpoint serves both customer and admin** (an admin is also an authenticated user; the authz branch §P1-A.6.4 grants support access to any bound conversation, so NO separate `/admin/.../attachments/:id` serve route is needed).
+- **Response is raw bytes, not the JSON envelope** (documented exception, like any file download): on success the body is the file stream; ERROR responses still use the house `{ success:false, message }` JSON envelope via `ErrorHandler`.
+- Response headers (set explicitly):
+  - `Content-Type:` the stored, **validated** `mimeType` only (never an attacker-influenced value).
+  - `Content-Length:` the stored `size`.
+  - `Content-Disposition:` `inline` for `type:'image'` (so it renders in the bubble); `attachment; filename="<sanitized filename>"` for `type:'file'` (force-download, never inline-render a document).
+  - `X-Content-Type-Options: nosniff` (always — stop the browser MIME-sniffing a file into something executable).
+  - `Cache-Control: private, max-age=86400` (per-viewer; private — content is immutable per id but authz is per-viewer, so NO shared/CDN caching). security-hardening-expert may tighten to `no-store` in P1.3.
+
+### §P1-A.6.4 — Authorization rule (the IDOR gate — security-critical, explicit for P1.3 verification)
+Resolve `ChatAttachment` by `:id`. If `:id` is not a valid ObjectId, or no record → **404** (no-leak). Then **authorize**; the viewer may read the bytes IFF **any** of:
+
+1. **Uploader (unbound-preview window):** `attachment.uploaderUser === req.user._id`. (Lets the uploader preview their own just-uploaded, not-yet-sent attachment.)
+2. **Owning customer of the bound conversation:** `attachment.conversation != null` **AND** the conversation's `customer === req.user._id`. (Re-fetch the conversation and check ownership in-query — do NOT trust a `conversation` field alone; bind it to the viewer.)
+3. **Support (admin) on a bound conversation:** `attachment.conversation != null` **AND** `req.user.role === 'admin'`. (Shared-Support sees attachments in any bound thread, mirroring the §4 inbox having access to any conversation.)
+
+If none match → **404** (NOT 403 — same no-existence-leak discipline as §0; an attacker iterating ids must not be able to distinguish "exists but not yours" from "does not exist"). Unbound attachments are therefore visible ONLY to their uploader (rule 1) — never to the other party and never to admins until a send binds them to a conversation.
+
+- Success: **200** + file stream.
+- Errors: **404** invalid id / not found / unauthorized (no-leak — covers the IDOR case); **401** unauthenticated; **429** (global limiter only, unless a serve limiter is added in P1.3).
+
+> This is the surface `security-hardening-expert` verifies in P1.3: (a) id-guessing another conversation's attachment returns 404 not the bytes; (b) an unbound attachment is invisible to everyone but its uploader; (c) a customer cannot read another customer's attachment; (d) `nosniff` + forced `Content-Disposition` + the SVG/html/exe exclusion (§P1-A.5) close the stored-XSS / content-sniff vectors; (e) the send-time bind check (§P1-A.3 #5) stops a sender attaching someone else's id.
+
+## §P1-A.7 — Endpoint summary (P1-A additions)
+
+| # | Method | Path | Auth | Body / Field | Success | Key codes |
+|---|--------|------|------|--------------|---------|-----------|
+| P1-A.1a | POST | `/chat/attachments` | user | multipart `file` | 201 `{attachment}` | 400 · 413 · 415 · 429 · 401 |
+| P1-A.1b | POST | `/admin/chat/attachments` | admin | multipart `file` | 201 `{attachment}` | 400 · 413 · 415 · 429 · 401 · 403 |
+| P1-A.6 | GET | `/chat/attachments/:id` | user / admin | — | 200 file stream | **404 (no-leak IDOR)** · 401 |
+| §3.5 ext | POST | `/chat/conversations/:id/messages` | user (owner) | `body?`,`type?`,`attachments?` | 201 `{message}` | + 400 (body-or-attachment, bind check) |
+| §4.4 ext | POST | `/admin/chat/conversations/:id/messages` | admin | `body?`,`type?`,`attachments?` | 201 `{message}` | + 400 (bind check) |
+
+3 new routes (P1-A.1a, P1-A.1b, P1-A.6) + 2 additive body extensions. Frozen MVP count stays 16; total surface = 19 routes.
+
+## §P1-A.8 — OpenAPI 3.1 fragment (P1-A)
+
+```yaml
+openapi: 3.1.0
+info: { title: F9 Chat API — P1-A attachments addendum, version: "p1a-2026-06-29" }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: access_token }  # same-origin httpOnly cookie (deployment is same-origin)
+  schemas:
+    Attachment:
+      type: object
+      additionalProperties: false
+      required: [id, type, url, filename, mimeType, size, width, height]
+      properties:
+        id:       { type: string }
+        type:     { type: string, enum: [image, file] }
+        url:      { type: string, description: "/api/v1/chat/attachments/<id> (same-origin)" }
+        filename: { type: string }
+        mimeType: { type: string }
+        size:     { type: integer, minimum: 0 }
+        width:    { type: [integer, "null"] }
+        height:   { type: [integer, "null"] }
+    ErrorEnvelope:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, enum: [false] }
+        message: { type: string }
+  responses:
+    Err400: { description: validation error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Err401: { description: unauthenticated, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Err404: { description: not found / unauthorized (no-leak), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Err413: { description: payload too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Err415: { description: unsupported media type, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Err429: { description: rate limited, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+security: [{ cookieAuth: [] }]
+paths:
+  /api/v1/chat/attachments:
+    post:
+      summary: Upload one attachment (customer)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        "201":
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, attachment]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  attachment: { $ref: '#/components/schemas/Attachment' }
+        "400": { $ref: '#/components/responses/Err400' }
+        "401": { $ref: '#/components/responses/Err401' }
+        "413": { $ref: '#/components/responses/Err413' }
+        "415": { $ref: '#/components/responses/Err415' }
+        "429": { $ref: '#/components/responses/Err429' }
+  /api/v1/admin/chat/attachments:
+    post:
+      summary: Upload one attachment (support/admin)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        "201":
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, attachment]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  attachment: { $ref: '#/components/schemas/Attachment' }
+        "400": { $ref: '#/components/responses/Err400' }
+        "401": { $ref: '#/components/responses/Err401' }
+        "403": { description: non-admin, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        "413": { $ref: '#/components/responses/Err413' }
+        "415": { $ref: '#/components/responses/Err415' }
+        "429": { $ref: '#/components/responses/Err429' }
+  /api/v1/chat/attachments/{id}:
+    get:
+      summary: Stream an attachment (IDOR-gated; customer or admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: the file bytes (Content-Type = stored validated mimeType; nosniff; Content-Disposition inline|attachment)
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "401": { $ref: '#/components/responses/Err401' }
+        "404": { $ref: '#/components/responses/Err404' }   # also the no-leak result for an unauthorized id
+```
+
+# §P1-B/C/D — Phase-2 conversation slices (dated 2026-06-30)
+
+Additive on top of the FROZEN MVP + P1-A. None change an existing response field; each only
+ADDS fields/endpoints, so every change is NON-BREAKING.
+
+## §P1-C — Quote-reply (additive on §3.5 / §4.4)
+- Send body gains an optional `replyTo` (a Message id). Validated FORMAT-first (400 on a bad
+  id, before the ownership lookup); after the conversation loads, the target must belong to
+  THIS conversation or it is a **400** (`Cannot reply to that message`) — no cross-thread quoting.
+- `Message.serialize()` gains `replyTo` (id|null, already present) **and** `replyPreview`
+  (`{ senderRole, type, body }` | null) — a denormalized snapshot captured at send time so
+  history renders the quoted line join-free (mirrors `Conversation.lastMessage`). Both REST and
+  the SSE `message` frame carry it (one-shape guarantee).
+
+## §P1-D — Conversation management (customer scope, per-user)
+| # | Method | Path | Body | Success | Codes |
+|---|--------|------|------|---------|-------|
+| P1-D.1 | PATCH | `/chat/conversations/:id/state` | any subset of `{ pinned, archived, muted }` (bool) | 200 `{conversation}` | 400 (none / non-bool) · 404 (no-leak) · 401 |
+| P1-D.2 | DELETE | `/chat/conversations/:id` | — | 200 `{success}` | 404 (no-leak) · 401 |
+| §3.2 ext | GET | `/chat/conversations?archived=true` | — | 200 list | — |
+
+- `pinnedFor[]` / `archivedFor[]` / `deletedFor[]` are per-user id arrays on Conversation;
+  `muted` is the customer participant's `notificationsMuted`. All applied ATOMICALLY (positional
+  `$addToSet`/`$pull`/`$set`, never a full-doc save — same M2 discipline as send/read).
+- `Conversation.serialize(viewer)` gains `pinned`, `archived`, `muted` booleans (all false in the
+  shared-support inbox, which passes `viewer=null`).
+- List default HIDES archived + deleted-for-me threads; `?archived=true` returns ONLY archived.
+  **delete-for-me is SOFT** — the transcript row is retained as an audit record, never hard-deleted.
+
+## §P1-B — Offline notifications (no new route)
+- Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
+  email the customer IFF OFFLINE (`presenceTracker.isOnline` false) AND not muted (P1-D) AND a
+  SendGrid template (`CHAT_NOTIFY_TEMPLATE_ID`) is configured. `customer→support`: email
+  `CHAT_SUPPORT_NOTIFY_EMAIL` only when set AND no agent is online. NEVER throws into the send.
+- Frontend additionally raises a browser `Notification` for an incoming message while the tab is
+  hidden (permission-gated, deduped). Pure courtesy; no contract impact.
+
+### §P1-A changelog
+1. **2026-06-29** — P1-A attachments slice added on top of FROZEN MVP. New: `POST /chat/attachments`, `POST /admin/chat/attachments`, `GET /chat/attachments/:id`. Additive send extension on §3.5/§4.4 (`attachments[]` + `type:image|file` + attachment-only relaxation) — **NON-BREAKING** (acceptance only widens). New `chatUploadLimiter` (20/min). Canonical Attachment shape agreed with database-architect (§P1-A.0) — one coordinated, additive schema activation (`Message.attachments[]` subdoc: rename `name`→`filename`, add `id`+`type`) + standalone `ChatAttachment` storage/authz record (§P1-A.2). Self-hosted (`express-fileupload`, internal store behind same-origin url; no S3/SaaS/cloudinary). MIME allowlist + 10 MB image / 25 MB file caps (§P1-A.5); SVG/html/exe excluded. IDOR download-authz rule specified for security-hardening-expert P1.3 verification (§P1-A.6.4).

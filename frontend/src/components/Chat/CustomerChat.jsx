@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useCallback, useRef } from 'react';
+import { useEffect, useMemo, useCallback, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useSnackbar } from 'notistack';
 import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined';
@@ -9,11 +9,12 @@ import { Link } from 'react-router-dom';
 import MetaData from '../Layouts/MetaData';
 import MinCategory from '../Layouts/MinCategory';
 import useChatStream from '../../hooks/useChatStream';
+import useChatDesktopNotifications from '../../hooks/useChatDesktopNotifications';
 import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
 import PresenceIndicator from './PresenceIndicator';
-import { conversationTitle } from './chatUtils';
+import { conversationTitle, buildReplyPreview } from './chatUtils';
 import {
     listConversations,
     loadMoreConversations,
@@ -22,6 +23,7 @@ import {
     loadMessages,
     loadOlderMessages,
     sendMessage,
+    uploadAttachment,
     retryMessage,
     discardMessage,
     markRead,
@@ -29,6 +31,8 @@ import {
     setActiveConversation,
     clearActiveConversation,
     setChatSearch,
+    setConversationState,
+    deleteConversation,
     clearChatErrors,
     viewerRoleFor,
 } from '../../actions/chatAction';
@@ -70,6 +74,8 @@ const CustomerChat = () => {
     // Live SSE multiplex (message/receipt/typing/presence) into the slice while
     // this page is mounted. The hook is unchanged; we only subscribe to it.
     useChatStream();
+    // P1-B desktop notification for incoming support messages while the tab is unfocused.
+    useChatDesktopNotifications(VIEWER_ROLE);
 
     const conversations = useSelector(selectConversations);
     const activeId = useSelector(selectActiveId);
@@ -107,6 +113,11 @@ const CustomerChat = () => {
     const blocked = !!activeConversation?.blocked;
     const closed = activeConversation?.status === 'closed';
     const peerTitle = activeConversation ? conversationTitle(activeConversation, SCOPE) : 'Flipkart Support';
+
+    // P1-C quote-reply: the message the composer is currently replying to (or null).
+    // Surface-local UI state (draft-scoped) — cleared on send and on thread switch.
+    const [replyingTo, setReplyingTo] = useState(null);
+    useEffect(() => { setReplyingTo(null); }, [activeId]);
 
     // A11y focus management (WCAG 2.4.3 Focus Order). Additive only — does not
     // change which conversation is shown or any dispatch:
@@ -167,6 +178,23 @@ const CustomerChat = () => {
         } catch (_) { /* surfaced via error effect */ }
     };
 
+    // P1-D per-row management (pin/archive/mute/delete-for-me). Maps the list's action
+    // token to the right thunk; errors surface through the shared error effect.
+    const handleConversationAction = (id, action) => {
+        if (action === 'delete') {
+            dispatch(deleteConversation(id, SCOPE)).catch(() => {});
+            return;
+        }
+        const patch = {
+            pin: { pinned: true },
+            unpin: { pinned: false },
+            mute: { muted: true },
+            unmute: { muted: false },
+            archive: { archived: true },
+        }[action];
+        if (patch) dispatch(setConversationState(id, patch, SCOPE)).catch(() => {});
+    };
+
     if (isAuthenticated === false) {
         return (
             <>
@@ -210,12 +238,23 @@ const CustomerChat = () => {
         </div>
     );
 
+    const replyOptions = () =>
+        (replyingTo ? { replyTo: replyingTo.id, replyPreview: buildReplyPreview(replyingTo) } : {});
+
     const threadFooter = (
         <ChatComposer
+            conversationId={activeId}
             blocked={blocked}
             closed={closed}
             sending={sending}
-            onSend={(body) => dispatch(sendMessage(activeId, body, SCOPE))}
+            replyingTo={replyingTo}
+            replyAuthorLabel={replyingTo && replyingTo.senderRole === VIEWER_ROLE ? 'your message' : 'Support'}
+            onCancelReply={() => setReplyingTo(null)}
+            onSend={(body, attachments = []) => {
+                dispatch(sendMessage(activeId, body, SCOPE, attachments, replyOptions()));
+                setReplyingTo(null);
+            }}
+            onUpload={(file, onProgress) => dispatch(uploadAttachment(SCOPE, file, onProgress))}
             onTyping={(isTyping) => dispatch(sendTyping(activeId, isTyping, SCOPE))}
         />
     );
@@ -246,6 +285,7 @@ const CustomerChat = () => {
                                 scope={SCOPE}
                                 title="Live Chat"
                                 emptyHint="Start a new chat to message support."
+                                onConversationAction={handleConversationAction}
                                 headerAction={(
                                     <button
                                         type="button"
@@ -271,8 +311,9 @@ const CustomerChat = () => {
                                     hasMore={hasMore}
                                     typingLabel={typingLabel}
                                     onLoadOlder={() => cursor && dispatch(loadOlderMessages(activeId, cursor, {}, SCOPE))}
-                                    onRetry={(m) => dispatch(retryMessage(activeId, m.id, m.body, SCOPE))}
+                                    onRetry={(m) => dispatch(retryMessage(activeId, m.id, m.body, SCOPE, m.attachments, m.replyTo ? { replyTo: m.replyTo, replyPreview: m.replyPreview } : {}))}
                                     onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
+                                    onReply={(m) => setReplyingTo(m)}
                                     header={threadHeader}
                                     footer={threadFooter}
                                 />

@@ -18,15 +18,53 @@ const receiptSchema = new mongoose.Schema({
     at: { type: Date, default: Date.now },
 }, { _id: false });
 
-// Phase 2 attachment descriptor. Scalars only; designed now so image/file sharing
-// needs NO schema migration. Unused in MVP (type stays 'text', attachments stays []).
-const attachmentSchema = new mongoose.Schema({
-    url: { type: String, required: true },
-    name: { type: String, default: null },
-    mimeType: { type: String, default: null },
-    size: { type: Number, default: null },
+// ATTACHMENT SNAPSHOT — ACTIVATED 2026-06-30 for P1-A (image + file sharing).
+// See docs/F9-chat-schema-contract.md §3B and docs/F9-chat-api-contract.md §P1-A.
+//
+// This is the EMBEDDED, DENORMALIZED PUBLIC SNAPSHOT of a ChatAttachment, captured at
+// send time. It is the read-optimization half of a two-collection design:
+//   - bytes + uploader + bind-state live ONLY on the standalone `ChatAttachment`
+//     collection (backend/models/ChatAttachment.js) — the upload/authz record that must
+//     exist BEFORE any message references it (two-phase upload->send flow);
+//   - this snapshot embeds only the display fields so message-history reads stay
+//     JOIN-FREE on the hot `{ conversation, _id }` pagination path (no per-message
+//     populate). Nothing here is mutated after the send.
+// `_id:false` — the snapshot has NO id of its own; the public `id` (and the serve
+// `:id`) is the referenced ChatAttachment `_id`, stored in `attachment`. The serialized
+// `url` is DERIVED from it: /api/v1/chat/attachments/<attachment>. `storageKey` and the
+// uploader fields are NEVER duplicated here (they stay internal on ChatAttachment).
+const attachmentSnapshotSchema = new mongoose.Schema({
+    // Link to the canonical ChatAttachment — this IS the public `id` and the serve `:id`.
+    attachment: {
+        type: mongoose.Schema.ObjectId,
+        ref: 'ChatAttachment',
+        required: true,
+    },
+    type: { type: String, enum: ['image', 'file'], required: true },
+    filename: { type: String, required: true, trim: true, maxlength: 255 },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true, min: 0 },
     width: { type: Number, default: null },
     height: { type: Number, default: null },
+}, { _id: false });
+
+// Per-message attachment cap. SCHEMA BACKSTOP only — the AUTHORITATIVE limit is the api
+// upload contract's `maxItems:10` (api §P1-A.3). Keep in sync; this guards the DB even if
+// a caller bypasses the controller, and bounds the array so the Message doc stays far
+// below the 16MB ceiling (snapshots are metadata only, no bytes).
+const MAX_ATTACHMENTS = 10;
+const withinAttachmentCap = (arr) => !Array.isArray(arr) || arr.length <= MAX_ATTACHMENTS;
+
+// P1-C quote-reply DENORMALIZED preview — ACTIVATED 2026-06-30. A bounded snapshot of
+// the replied-to message (sender + short body + kind) embedded on the replying message at
+// send time, so message history renders the quoted line WITHOUT a populate/join on the hot
+// `{ conversation, _id }` pagination path (mirrors the Conversation.lastMessage
+// denormalization). The canonical reference lives in `replyTo`; this is the display half.
+// `_id:false` — it carries no id of its own. Null when the message is not a reply.
+const replyPreviewSchema = new mongoose.Schema({
+    senderRole: { type: String, enum: ['customer', 'support'], required: true },
+    type: { type: String, enum: ['text', 'image', 'file', 'system'], default: 'text' },
+    body: { type: String, default: '', maxlength: 200 },
 }, { _id: false });
 
 // Phase 2 reaction. Bounded by participant count. Designed now, unused in MVP.
@@ -61,7 +99,10 @@ const messageSchema = new mongoose.Schema({
         default: null,
     },
     // Extensible message kind. MVP emits only 'text'; 'system' is for join/close
-    // notices; 'image'/'file' are Phase 2 (paired with attachments[]).
+    // notices. 'image'/'file' are ACTIVATED in P1-A and pair with a non-empty
+    // attachments[] — the enum already allowed them (pre-provisioned at MVP), so
+    // activation needs NO enum migration. The send controller DERIVES this from the
+    // bound attachments (api §P1-A.3 #4): all-image -> 'image', any non-image -> 'file'.
     type: {
         type: String,
         enum: ['text', 'image', 'file', 'system'],
@@ -88,14 +129,27 @@ const messageSchema = new mongoose.Schema({
         type: [receiptSchema],
         default: [],
     },
-    // Phase 2 quote-reply: reference to another Message in the SAME conversation.
-    // Designed now, unused in MVP.
+    // P1-C quote-reply: reference to another Message in the SAME conversation. The
+    // controller enforces same-conversation membership at send time (a cross-conversation
+    // replyTo is a 400). `replyPreview` carries the denormalized display snapshot.
     replyTo: {
         type: mongoose.Schema.ObjectId,
         ref: 'Message',
         default: null,
     },
-    attachments: { type: [attachmentSchema], default: [] },
+    replyPreview: {
+        type: replyPreviewSchema,
+        default: null,
+    },
+    // ACTIVATED P1-A. Embedded immutable PUBLIC SNAPSHOTS of bound ChatAttachments
+    // (denormalized for join-free history reads). Bounded by MAX_ATTACHMENTS; metadata
+    // only (no bytes), so it never approaches the 16MB ceiling. An attachment message
+    // carries type 'image'|'file' and MAY have an empty body (attachment-only).
+    attachments: {
+        type: [attachmentSnapshotSchema],
+        default: [],
+        validate: [withinAttachmentCap, `attachments exceeds the ${MAX_ATTACHMENTS}-per-message cap`],
+    },
     reactions: { type: [reactionSchema], default: [] },
     // Edit tracking. `editedAt` is set when the body is changed in place (Phase 2
     // edit); MVP never sets it. We deliberately do NOT keep an unbounded edit-history
@@ -128,6 +182,12 @@ messageSchema.index({ conversation: 1, _id: -1 });
 // updateMany({ conversation, senderRole: <other>, status: { $ne: 'read' } }, ...).
 messageSchema.index({ conversation: 1, senderRole: 1, status: 1 });
 
+// NOTE (P1-A): NO index on attachments[] is needed. The attachment download endpoint
+// GET /api/v1/chat/attachments/:id resolves the standalone ChatAttachment by its _id
+// (findById — default _id index) and authorizes via ChatAttachment.conversation; it
+// never scans Message by an embedded attachment id. The embedded snapshot is read-only
+// display data carried on the hot `{ conversation, _id }` path.
+
 // Single public JSON shape — the ONLY shape sent to the client, and the SAME object the
 // SSE `message` frame carries, so a live-pushed message and a fetched message are
 // byte-identical (notificationModel.serialize discipline; prevents field-name drift
@@ -150,7 +210,32 @@ messageSchema.methods.serialize = function () {
             at: r.at,
         })),
         replyTo: this.replyTo ? this.replyTo.toString() : null,
-        attachments: this.attachments,
+        // P1-C denormalized quote-reply preview (null when not a reply). The client renders
+        // this directly above the bubble without resolving `replyTo` against loaded history.
+        replyPreview: this.replyPreview && this.replyPreview.senderRole
+            ? {
+                senderRole: this.replyPreview.senderRole,
+                type: this.replyPreview.type,
+                body: this.replyPreview.body,
+            }
+            : null,
+        // Public attachment shape (the P1-A sync contract — api §P1-A.0 + FE). Derived
+        // from the embedded snapshot: `id`/`url` come from the ChatAttachment ref;
+        // display fields are the denormalized snapshot. Storage-internal fields
+        // (storageKey, uploader, bind-state) live on ChatAttachment, NEVER here.
+        attachments: this.attachments.map((a) => {
+            const id = a.attachment.toString();
+            return {
+                id,
+                type: a.type,
+                url: `/api/v1/chat/attachments/${id}`,
+                filename: a.filename,
+                mimeType: a.mimeType,
+                size: a.size,
+                width: a.width != null ? a.width : null,
+                height: a.height != null ? a.height : null,
+            };
+        }),
         reactions: this.reactions.map((r) => ({
             role: r.role,
             user: r.user ? r.user.toString() : null,

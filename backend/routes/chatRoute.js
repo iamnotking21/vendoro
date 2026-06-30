@@ -1,6 +1,14 @@
 const express = require('express');
+const fileUpload = require('express-fileupload');
 const { isAuthenticatedUser, authorizeRoles } = require('../middlewares/auth');
-const { chatSendLimiter, chatTypingLimiter, chatReportLimiter } = require('../middlewares/rateLimit');
+const {
+    chatSendLimiter,
+    chatTypingLimiter,
+    chatReportLimiter,
+    chatUploadLimiter,
+    chatAttachmentServeLimiter,
+} = require('../middlewares/rateLimit');
+const { FILE_MAX_BYTES } = require('../utils/chatAttachmentValidation');
 
 const {
     // customer (owner-scoped)
@@ -12,6 +20,10 @@ const {
     markRead,
     typing,
     reportConversation,
+    setConversationState,
+    deleteConversation,
+    uploadAttachment,
+    serveAttachment,
     // admin (shared Support identity)
     adminListConversations,
     adminGetConversation,
@@ -21,6 +33,7 @@ const {
     adminTyping,
     adminUpdateConversation,
     adminReportConversation,
+    adminUploadAttachment,
 } = require('../controllers/chatController');
 
 const router = express.Router();
@@ -31,7 +44,23 @@ const router = express.Router();
 // Customer routes are isAuthenticatedUser + owner-scoped in-controller; admin routes are
 // isAuthenticatedUser + authorizeRoles('admin') (shared Support identity). send/typing
 // carry their per-action rate-limit backstops (api §6); the global limiter already
-// covers the whole /api/v1 surface.
+// covers the whole /api/v1 surface. P1-A adds upload + serve routes (api §P1-A).
+
+// F9 P1-A security F1 — the multipart parser is mounted HERE (route-level), NOT globally
+// in app.js, and ONLY behind auth + the upload limiter, with a HARD per-file byte cap.
+// `limits.fileSize` makes busboy STOP buffering past the cap (the RAM bound that fixes the
+// unauthenticated buffering-DoS); a request that exceeds it is delivered to the handler
+// with `file.truncated === true` (we 413 it there — see chatController.handleUpload). We
+// use abortOnLimit:false (NOT the lib's self-aborting 413) specifically so the truncated
+// upload still reaches our handler and gets the house `{success:false,message}` JSON
+// envelope instead of express-fileupload's plain-text 413. The cap is the LARGER of the
+// two class caps (the 25MB file cap); the per-class split (10MB image / 25MB file) stays
+// in the post-parse enforceSizeCap. useTempFiles:false keeps bytes in req.files.file.data.
+const chatUploadParser = fileUpload({
+    limits: { fileSize: FILE_MAX_BYTES },
+    abortOnLimit: false,
+    useTempFiles: false,
+});
 
 // ---- Customer endpoints (§3) -------------------------------------------------
 router.route('/chat/conversations')
@@ -39,7 +68,11 @@ router.route('/chat/conversations')
     .get(isAuthenticatedUser, listConversations);          // §3.2 list + search
 
 router.route('/chat/conversations/:id')
-    .get(isAuthenticatedUser, getConversation);            // §3.3 get one (404 no-leak)
+    .get(isAuthenticatedUser, getConversation)             // §3.3 get one (404 no-leak)
+    .delete(isAuthenticatedUser, deleteConversation);      // P1-D delete-for-me (soft)
+
+router.route('/chat/conversations/:id/state')
+    .patch(isAuthenticatedUser, setConversationState);     // P1-D pin / archive / mute (per-user)
 
 router.route('/chat/conversations/:id/messages')
     .get(isAuthenticatedUser, getMessages)                 // §3.4 history (newest-first)
@@ -53,6 +86,14 @@ router.route('/chat/conversations/:id/typing')
 
 router.route('/chat/conversations/:id/report')
     .post(isAuthenticatedUser, chatReportLimiter, reportConversation); // §3.8 report -> ChatReport (429 backstop)
+
+// ---- Customer attachments (§P1-A) — literal collection route before the :id serve route.
+// Parser sits AFTER auth + limiter so unauthenticated/throttled requests never buffer a byte.
+router.route('/chat/attachments')
+    .post(isAuthenticatedUser, chatUploadLimiter, chatUploadParser, uploadAttachment);   // §P1-A.1a upload
+
+router.route('/chat/attachments/:id')
+    .get(isAuthenticatedUser, chatAttachmentServeLimiter, serveAttachment); // §P1-A.6 IDOR-gated stream (customer + admin), 429 backstop
 
 // ---- Admin endpoints (§4) — shared Support identity --------------------------
 router.route('/admin/chat/conversations')
@@ -74,5 +115,9 @@ router.route('/admin/chat/conversations/:id/typing')
 
 router.route('/admin/chat/conversations/:id/report')
     .post(isAuthenticatedUser, authorizeRoles('admin'), chatReportLimiter, adminReportConversation); // §4.8 report (429 backstop)
+
+// ---- Admin attachments (§P1-A.1b) — parser AFTER auth + role gate + limiter --------------
+router.route('/admin/chat/attachments')
+    .post(isAuthenticatedUser, authorizeRoles('admin'), chatUploadLimiter, chatUploadParser, adminUploadAttachment); // §P1-A.1b upload
 
 module.exports = router;

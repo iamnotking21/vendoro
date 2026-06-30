@@ -60,6 +60,227 @@ const base = '/api/v1/chat/conversations';
 const adminBase = '/api/v1/admin/chat/conversations';
 
 // ============================================================================
+// M2 — denormalized counter writes are ATOMIC (lost-update fix). These assert the
+// $inc/positional-$set behaviour of applySendToConversation / markConversationRead,
+// which replaced the read-modify-write conversation.save().
+// ============================================================================
+describe('M2 atomic unread/lastMessage counter writes', () => {
+    it('N concurrent customer sends produce exactly N support-unread increments (no lost updates)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const N = 6;
+
+        const results = await Promise.all(
+            Array.from({ length: N }, (_, i) =>
+                request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user)).send({ body: `m${i}` })),
+        );
+        results.forEach((r) => expect(r.status).toBe(201));
+
+        const fresh = await Conversation.findById(conv._id);
+        const support = fresh.participants.find((p) => p.role === 'support');
+        expect(support.unreadCount).toBe(N);                 // every increment landed
+        expect(await Message.countDocuments({ conversation: conv._id })).toBe(N);
+        expect(fresh.lastMessageAt).not.toBeNull();          // snapshot was set
+        expect(fresh.lastMessage.messageId).not.toBeNull();
+    });
+
+    it('a concurrent admin reply and customer mark-read do not clobber each other', async () => {
+        const user = await createUser();
+        const admin = await createAdmin();
+        const conv = await makeConversation(user);
+        // Seed one unread support message so the customer has something to read.
+        await supportMessage(conv);
+        await Conversation.updateOne(
+            { _id: conv._id, 'participants.role': 'customer' },
+            { $set: { 'participants.$.unreadCount': 1 } },
+        );
+
+        // Fire the admin reply (bumps CUSTOMER unread) and the customer mark-read (resets
+        // CUSTOMER unread) concurrently. Whatever the interleaving, the final customer
+        // unread must be a CONSISTENT value (0 or 1), never a clobbered/negative number,
+        // and the admin's message must have persisted.
+        const [reply, read] = await Promise.all([
+            request(app).post(`${adminBase}/${conv._id}/messages`).set('Cookie', cookieFor(admin)).send({ body: 'on it' }),
+            request(app).post(`${base}/${conv._id}/read`).set('Cookie', cookieFor(user)).send({}),
+        ]);
+        expect(reply.status).toBe(201);
+        expect(read.status).toBe(200);
+
+        const fresh = await Conversation.findById(conv._id);
+        const customer = fresh.participants.find((p) => p.role === 'customer');
+        expect(customer.unreadCount).toBeGreaterThanOrEqual(0);
+        expect(customer.unreadCount).toBeLessThanOrEqual(1);
+        expect(await Message.countDocuments({ conversation: conv._id, senderRole: 'support' })).toBe(2);
+    });
+});
+
+// ============================================================================
+// P1-D — conversation management (pin / archive / mute / delete-for-me)
+// ============================================================================
+describe('P1-D conversation management', () => {
+    const stateUrl = (id) => `${base}/${id}/state`;
+
+    it('pins and unpins per-user (idempotent), surfaced via serialize', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+
+        const pin = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ pinned: true });
+        expect(pin.status).toBe(200);
+        expect(pin.body.conversation.pinned).toBe(true);
+
+        // idempotent: pinning again keeps a single entry (no duplicate)
+        await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ pinned: true });
+        const fresh = await Conversation.findById(conv._id);
+        expect(fresh.pinnedFor.length).toBe(1);
+
+        const unpin = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ pinned: false });
+        expect(unpin.body.conversation.pinned).toBe(false);
+    });
+
+    it('mutes the customer participant', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const res = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ muted: true });
+        expect(res.status).toBe(200);
+        expect(res.body.conversation.muted).toBe(true);
+        const fresh = await Conversation.findById(conv._id);
+        expect(fresh.participants.find((p) => p.role === 'customer').notificationsMuted).toBe(true);
+    });
+
+    it('archiving hides the thread from the default list; ?archived=true shows only archived', async () => {
+        const user = await createUser();
+        const a = await makeConversation(user, { lastMessageAt: new Date(Date.now() - 1000) });
+        const b = await makeConversation(user, { status: 'closed', lastMessageAt: new Date() });
+
+        await request(app).patch(stateUrl(a._id)).set('Cookie', cookieFor(user)).send({ archived: true });
+
+        const def = await request(app).get(`${base}`).set('Cookie', cookieFor(user));
+        const defIds = def.body.conversations.map((c) => c.id);
+        expect(defIds).toContain(b._id.toString());
+        expect(defIds).not.toContain(a._id.toString()); // archived hidden by default
+
+        const arch = await request(app).get(`${base}?archived=true`).set('Cookie', cookieFor(user));
+        const archIds = arch.body.conversations.map((c) => c.id);
+        expect(archIds).toEqual([a._id.toString()]); // only the archived one
+        expect(arch.body.conversations[0].archived).toBe(true);
+    });
+
+    it('accepts a subset of flags in one call', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const res = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user))
+            .send({ pinned: true, muted: true });
+        expect(res.status).toBe(200);
+        expect(res.body.conversation.pinned).toBe(true);
+        expect(res.body.conversation.muted).toBe(true);
+    });
+
+    it('400 when no flags are provided and 400 for a non-boolean flag', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const none = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({});
+        const bad = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ pinned: 'yes' });
+        expect(none.status).toBe(400);
+        expect(bad.status).toBe(400);
+    });
+
+    it('404 (no-leak) when managing another customer’s conversation', async () => {
+        const owner = await createUser();
+        const other = await createUser();
+        const conv = await makeConversation(owner);
+        const res = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(other)).send({ pinned: true });
+        expect(res.status).toBe(404);
+    });
+
+    it('delete-for-me removes the thread from the list (soft) and is idempotent; foreign id 404s', async () => {
+        const user = await createUser();
+        const other = await createUser();
+        const conv = await makeConversation(user);
+
+        const del = await request(app).delete(`${base}/${conv._id}`).set('Cookie', cookieFor(user));
+        expect(del.status).toBe(200);
+        // soft: the row still exists (audit), just hidden from the owner's list
+        expect(await Conversation.findById(conv._id)).toBeTruthy();
+        const list = await request(app).get(`${base}`).set('Cookie', cookieFor(user));
+        expect(list.body.conversations.map((c) => c.id)).not.toContain(conv._id.toString());
+
+        const again = await request(app).delete(`${base}/${conv._id}`).set('Cookie', cookieFor(user));
+        expect(again.status).toBe(200); // idempotent
+        const foreign = await request(app).delete(`${base}/${conv._id}`).set('Cookie', cookieFor(other));
+        expect(foreign.status).toBe(404); // no-leak
+    });
+});
+
+// ============================================================================
+// P1-C — quote-reply (replyTo + denormalized replyPreview)
+// ============================================================================
+describe('P1-C quote-reply', () => {
+    it('customer can reply to a support message: stores replyTo + a denormalized preview', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const target = await supportMessage(conv, 'Did you receive the refund?');
+
+        const res = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user))
+            .send({ body: 'Yes, thanks!', replyTo: target._id.toString() });
+
+        expect(res.status).toBe(201);
+        expect(res.body.message.replyTo).toBe(target._id.toString());
+        expect(res.body.message.replyPreview).toEqual({
+            senderRole: 'support',
+            type: 'text',
+            body: 'Did you receive the refund?',
+        });
+    });
+
+    it('admin can quote-reply to a customer message', async () => {
+        const user = await createUser();
+        const admin = await createAdmin();
+        const conv = await makeConversation(user);
+        const target = await Message.create({
+            conversation: conv._id, senderRole: 'customer', senderUser: user._id,
+            type: 'text', body: 'Where is my order?', status: 'sent',
+        });
+
+        const res = await request(app).post(`${adminBase}/${conv._id}/messages`).set('Cookie', cookieFor(admin))
+            .send({ body: 'Checking now', replyTo: target._id.toString() });
+
+        expect(res.status).toBe(201);
+        expect(res.body.message.replyTo).toBe(target._id.toString());
+        expect(res.body.message.replyPreview.senderRole).toBe('customer');
+    });
+
+    it('400 for a malformed replyTo id', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const res = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user))
+            .send({ body: 'hi', replyTo: 'not-an-id' });
+        expect(res.status).toBe(400);
+    });
+
+    it('400 when replyTo references a message in ANOTHER conversation (no cross-thread quoting)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const otherConv = await makeConversation(await createUser());
+        const foreign = await supportMessage(otherConv, 'foreign');
+
+        const res = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user))
+            .send({ body: 'hi', replyTo: foreign._id.toString() });
+        expect(res.status).toBe(400);
+        expect(await Message.countDocuments({ conversation: conv._id })).toBe(0); // nothing persisted
+    });
+
+    it('a non-reply message serializes replyTo:null and replyPreview:null', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const res = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user))
+            .send({ body: 'plain' });
+        expect(res.status).toBe(201);
+        expect(res.body.message.replyTo).toBeNull();
+        expect(res.body.message.replyPreview).toBeNull();
+    });
+});
+
+// ============================================================================
 // §3.1 find-or-create
 // ============================================================================
 describe('§3.1 POST /chat/conversations — find-or-create', () => {

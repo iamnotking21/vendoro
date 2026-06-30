@@ -34,6 +34,8 @@ import {
     CHAT_REPORT_REQUEST,
     CHAT_REPORT_SUCCESS,
     CHAT_REPORT_FAIL,
+    CHAT_STATE_SUCCESS,
+    CHAT_REMOVE_CONVERSATION,
     CHAT_LIVE_MESSAGE,
     CHAT_LIVE_RECEIPT,
     CHAT_LIVE_TYPING,
@@ -191,31 +193,100 @@ export const loadOlderMessages = (id, cursor, params = {}, scope = 'customer') =
     }
 };
 
+/* --- Upload an attachment (api §P1-A.1) -------------------------------------
+ *  ONE file per request, multipart field name `file`, to the scope's upload
+ *  endpoint (customer → /chat/attachments, admin → /admin/chat/attachments).
+ *  Returns the serialized §P1-A.0 attachment ({ id, type, url, filename, ... }).
+ *  Same-origin: the cookie carries auth; no token in JS. `onProgress(pct)` is
+ *  driven by axios `onUploadProgress` for the per-file tray bar.
+ *
+ *  Pending-upload state lives composer-local (it is draft-scoped UI that should
+ *  die with the composer), so this thunk dispatches NOTHING to the slice — it is
+ *  a thin awaited request that resolves the attachment or throws a mapped Error.
+ *  The thrown Error carries a user-facing `.message` (413/415/429/400 mapped)
+ *  and `.status` for the caller. */
+const uploadErrorMessage = (error) => {
+    const serverMsg = error.response?.data?.message;
+    if (serverMsg) return serverMsg; // the house envelope already carries the right copy
+    const status = error.response?.status;
+    if (status === 413) return 'Attachment is too large';
+    if (status === 415) return 'This file type is not allowed';
+    if (status === 429) return 'You are uploading too fast, please slow down.';
+    if (status === 400) return 'Please attach a file';
+    return 'Upload failed. Please try again.';
+};
+
+export const uploadAttachment = (scope, file, onProgress) => async () => {
+    const form = new FormData();
+    form.append('file', file); // FROZEN field name (api §P1-A.1)
+    try {
+        const { data } = await axios.post(`${base(scope)}/attachments`, form, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (e) => {
+                if (!onProgress) return;
+                const pct = e.total ? Math.round((e.loaded / e.total) * 100) : 0;
+                onProgress(pct);
+            },
+        });
+        return data.attachment; // §P1-A.0 serialized shape
+    } catch (error) {
+        const err = new Error(uploadErrorMessage(error));
+        err.status = error.response?.status;
+        throw err;
+    }
+};
+
 // --- Send a message (§3.5 / §4.4): optimistic add → reconcile on 201 --------
 let tempSeq = 0;
 const makeTempId = () => `temp-${Date.now()}-${(tempSeq += 1)}`;
 
-export const sendMessage = (id, body, scope = 'customer') => async (dispatch, getState) => {
+// Derive the message `type` the server will derive (api §P1-A.3 #4) so the
+// optimistic row pre-renders correctly: no attachments → text; all images →
+// image; any non-image → file.
+const deriveType = (attachments) => {
+    if (!attachments.length) return 'text';
+    return attachments.every((a) => a.type === 'image') ? 'image' : 'file';
+};
+
+// `attachments` is an array of already-uploaded, serialized §P1-A.0 objects
+// (the composer's status:'done' tray items). Text-only sends pass [] and the
+// POST body stays the frozen { body } — NON-BREAKING. A send is valid with an
+// empty body when ≥1 attachment is present (api §P1-A.3 #1).
+//
+// `options.replyTo` (P1-C) is the quoted message id; `options.replyPreview` is the
+// denormalized snapshot ({ senderRole, type, body }) the optimistic row renders before
+// the 201 returns the server-built copy. Both default null (a non-reply send is unchanged).
+export const sendMessage = (id, body, scope = 'customer', attachments = [], options = {}) => async (dispatch, getState) => {
     const viewerRole = viewerRoleFor(scope);
     const me = getState().user?.user || {};
     const senderUser = scope === 'admin' ? null : me._id || me.id || null;
     const tempId = makeTempId();
     const nowIso = new Date().toISOString();
 
+    const atts = Array.isArray(attachments) ? attachments : [];
+    const attachmentIds = atts.map((a) => a && a.id).filter(Boolean);
+    const text = body || '';
+    const replyTo = options.replyTo || null;
+    const replyPreview = options.replyPreview || null;
+
     // Optimistic row — shaped like Message.serialize() (schema §3) plus markers.
+    // attachments[] embeds the full serialized objects so the bubble can render
+    // the thumbnail/chip immediately (the serve url already works for the
+    // uploader on an unbound attachment — authz rule §P1-A.6.4 #1).
     const optimistic = {
         id: tempId,
         conversation: id,
         senderRole: viewerRole,
         senderUser,
-        type: 'text',
-        body,
+        type: deriveType(atts),
+        body: text,
         status: 'sent',
         deliveredAt: null,
         readAt: null,
         receipts: [],
-        replyTo: null,
-        attachments: [],
+        replyTo,
+        replyPreview,
+        attachments: atts,
         reactions: [],
         editedAt: null,
         deletedForEveryone: false,
@@ -230,7 +301,12 @@ export const sendMessage = (id, body, scope = 'customer') => async (dispatch, ge
     });
 
     try {
-        const { data } = await axios.post(`${base(scope)}/conversations/${id}/messages`, { body });
+        // Frozen text-only path keeps the exact { body } body; only add the
+        // attachments id array when there is ≥1 (api §P1-A.3).
+        const payload = { body: text };
+        if (attachmentIds.length) payload.attachments = attachmentIds;
+        if (replyTo) payload.replyTo = replyTo;
+        const { data } = await axios.post(`${base(scope)}/conversations/${id}/messages`, payload);
         dispatch({
             type: CHAT_SEND_SUCCESS,
             payload: { conversationId: id, tempId, message: data.message, viewerRole },
@@ -250,9 +326,11 @@ export const discardMessage = (conversationId, messageId) => (dispatch) =>
     dispatch({ type: CHAT_MESSAGE_REMOVE, payload: { conversationId, messageId } });
 
 // Re-send a previously-failed optimistic message: drop the failed row, send anew.
-export const retryMessage = (conversationId, messageId, body, scope = 'customer') => (dispatch) => {
+// Attachments thread through from the failed row's `attachments` (a failed send
+// never bound them — boundAt stays null — so the ids are still re-sendable).
+export const retryMessage = (conversationId, messageId, body, scope = 'customer', attachments = [], options = {}) => (dispatch) => {
     dispatch({ type: CHAT_MESSAGE_REMOVE, payload: { conversationId, messageId } });
-    return dispatch(sendMessage(conversationId, body, scope));
+    return dispatch(sendMessage(conversationId, body, scope, attachments, options));
 };
 
 // --- Mark read (§3.6 / §4.5) ------------------------------------------------
@@ -315,6 +393,36 @@ export const reportConversation = (id, report, scope = 'customer') => async (dis
         dispatch({ type: CHAT_REPORT_REQUEST });
         await axios.post(`${base(scope)}/conversations/${id}/report`, report);
         dispatch({ type: CHAT_REPORT_SUCCESS });
+        return true;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });
+        throw error;
+    }
+};
+
+// --- P1-D conversation management (customer scope) --------------------------
+// patch = any subset of { pinned, archived, muted } (booleans). The server applies it
+// per-user and returns the updated conversation; the reducer upserts it, or DROPS the row
+// when it became archived (it leaves the default list). Optimism is unnecessary — these
+// are infrequent, deliberate actions, so we reconcile on the 200.
+export const setConversationState = (id, patch, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.patch(`${base(scope)}/conversations/${id}/state`, patch);
+        dispatch({ type: CHAT_STATE_SUCCESS, payload: { conversation: data.conversation } });
+        return data.conversation;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) }); // surfaces via the shared error effect
+        throw error;
+    }
+};
+
+// Delete-for-me (SOFT, server-side): the row leaves the viewer's list; the transcript is
+// retained as an audit record. Removes the conversation from the slice (and clears it if
+// it was the active thread).
+export const deleteConversation = (id, scope = 'customer') => async (dispatch) => {
+    try {
+        await axios.delete(`${base(scope)}/conversations/${id}`);
+        dispatch({ type: CHAT_REMOVE_CONVERSATION, payload: { conversationId: id } });
         return true;
     } catch (error) {
         dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });

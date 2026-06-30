@@ -1,8 +1,13 @@
+// Load & validate environment FIRST — before any module that reads process.env
+// at load time (app -> routes -> utils/tokens.js). This must stay the first require.
+require('./backend/config/env');
+
 const path = require('path');
 const express = require('express');
 const app = require('./backend/app');
 const connectDatabase = require('./backend/config/database');
 const configureCloudinary = require('./backend/config/cloudinary');
+const { startChatAttachmentSweep } = require('./backend/jobs/chatAttachmentSweep');
 const PORT = process.env.PORT || 4000;
 
 // UncaughtException Error
@@ -15,6 +20,11 @@ connectDatabase();
 
 // Configure Cloudinary (falls back to a local stub when credentials are placeholders)
 configureCloudinary();
+
+// F9 P1-A security F2 — start the recurring orphan-GC sweep of never-bound chat
+// attachment uploads (self-hosted, in-process). It is internally guarded OFF under
+// jest/NODE_ENV==='test', so this call is a no-op in the test harness.
+startChatAttachmentSweep();
 
 // deployment
 __dirname = path.resolve();

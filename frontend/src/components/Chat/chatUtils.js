@@ -34,9 +34,55 @@ export const presenceLabel = (presence) => {
 // One-line preview of the most recent message for a conversation row.
 export const previewText = (conv) => {
     const body = conv?.lastMessage?.body;
-    if (!body) return 'No messages yet';
-    return body;
+    if (body) return body;
+    // Attachment-only messages carry an empty lastMessage.body but a non-text
+    // lastMessage.type (api §P1-A.3 #7) — surface a paperclip affordance instead.
+    const type = conv?.lastMessage?.type;
+    if (type === 'image') return '📷 Photo';
+    if (type === 'file') return '📎 Attachment';
+    return 'No messages yet';
 };
+
+// P1-C quote-reply. Build the optimistic `replyPreview` snapshot the surface attaches to
+// a send (mirrors the server's denormalized preview — schema replyPreviewSchema). `body`
+// is clamped so the embedded snippet never balloons a message row.
+export const REPLY_PREVIEW_LEN = 160;
+export const buildReplyPreview = (message) => {
+    if (!message) return null;
+    return {
+        senderRole: message.senderRole,
+        type: message.type || 'text',
+        body: (message.body || '').slice(0, REPLY_PREVIEW_LEN),
+    };
+};
+
+// One-line text for the quoted line of a reply (in the bubble and the composer banner).
+// Attachment-only quotes have an empty body, so fall back to a kind label off `type`.
+export const replyQuoteText = (preview) => {
+    if (!preview) return '';
+    if (preview.body) return preview.body;
+    if (preview.type === 'image') return '📷 Photo';
+    if (preview.type === 'file') return '📎 Attachment';
+    return 'Message';
+};
+
+// Who the quoted line attributes the original message to, from the viewer's vantage.
+// `mine` = the quoted message was sent by the viewer.
+export const replyQuoteAuthor = (preview, viewerRole, peerLabel = 'Support') => {
+    if (!preview) return '';
+    return preview.senderRole === viewerRole ? 'You' : peerLabel;
+};
+
+// P1-E emoji picker. A small curated set of common support-chat emoji — FE-only sugar
+// (the server stores whatever UTF-8 the body contains, no schema change). Kept short and
+// dependency-free (no emoji-mart) so it stays light and the popover renders one grid.
+export const CHAT_EMOJIS = [
+    '😀', '😄', '😊', '🙂', '😉', '😍', '😘', '😎',
+    '🤔', '😐', '😕', '🙁', '😢', '😭', '😅', '😬',
+    '👍', '👎', '🙏', '👏', '🙌', '👌', '🤝', '💪',
+    '❤️', '🔥', '🎉', '✅', '❌', '⭐', '💯', '⚡',
+    '📦', '🚚', '🛒', '💳', '🧾', '📷', '📎', '⏰',
+];
 
 // FROZEN report reason enum (schema §1 / api §3.8). Do NOT extend client-side.
 export const REPORT_REASONS = [
@@ -45,6 +91,69 @@ export const REPORT_REASONS = [
     { value: 'harassment', label: 'Harassment' },
     { value: 'other', label: 'Other' },
 ];
+
+/* ----------------------------------------------------------------------------
+ *  Attachments (api §P1-A). The serialized Attachment shape we render is
+ *  { id, type:'image'|'file', url, filename, mimeType, size, width|null, height|null }
+ *  where url = /api/v1/chat/attachments/<id> (same-origin; the <img>/<a> carries
+ *  the auth cookie automatically). These helpers are pure — no React, no MIME
+ *  sniffing (the server validates by magic-bytes; the client allowlist below is
+ *  advisory UX only, mirroring api §P1-A.5).
+ * -------------------------------------------------------------------------- */
+
+// Human-readable byte size ("0 B", "512 B", "1.4 MB", "23 MB").
+export const fmtBytes = (bytes) => {
+    if (bytes == null || Number.isNaN(Number(bytes))) return '';
+    const n = Number(bytes);
+    if (n < 1024) return `${n} B`;
+    const units = ['KB', 'MB', 'GB'];
+    let v = n / 1024;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+        v /= 1024;
+        i += 1;
+    }
+    // whole number for KB and for values ≥ 10; one decimal otherwise
+    const dp = i === 0 || v >= 10 ? 0 : 1;
+    return `${v.toFixed(dp)} ${units[i]}`;
+};
+
+// FROZEN allowlist (api §P1-A.5). The server is authoritative (magic-byte sniff);
+// these drive the file-picker `accept` filter + the optimistic image/file split.
+export const ATTACHMENT_IMAGE_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const ATTACHMENT_FILE_MIME = [
+    'application/pdf',
+    'application/msword', // .doc
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+    'application/vnd.ms-excel', // .xls
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+    'text/plain', // .txt
+    'text/csv', // .csv
+    'application/zip', // .zip
+];
+export const ATTACHMENT_ALLOWED_MIME = [...ATTACHMENT_IMAGE_MIME, ...ATTACHMENT_FILE_MIME];
+
+// `accept` attribute for <input type="file"> — extensions (best cross-browser UX)
+// plus MIME types. Advisory only; a bypassed pick is caught server-side (415).
+export const ATTACHMENT_ACCEPT = [
+    '.png', '.jpg', '.jpeg', '.webp', '.gif',
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.csv', '.zip',
+    ...ATTACHMENT_ALLOWED_MIME,
+].join(',');
+
+// Max attachments per message (api §P1-A.3 #3) — enforced client-side too.
+export const MAX_ATTACHMENTS = 10;
+
+// Coarse category for picking a file-chip icon (the component maps category→icon
+// so this stays React-free). Images are handled separately as thumbnails.
+export const fileCategory = (mimeType = '') => {
+    if (mimeType === 'application/pdf') return 'pdf';
+    if (mimeType === 'application/zip') return 'zip';
+    if (mimeType.includes('word')) return 'doc';
+    if (mimeType.includes('excel') || mimeType.includes('spreadsheet')) return 'sheet';
+    if (mimeType === 'text/plain' || mimeType === 'text/csv') return 'text';
+    return 'file';
+};
 
 // A short, human title for a conversation row given the viewer's scope.
 //   customer view → the peer is always the shared Support desk.

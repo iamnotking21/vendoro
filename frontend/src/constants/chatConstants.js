@@ -55,6 +55,10 @@ export const CHAT_UPDATE_REQUEST = "CHAT_UPDATE_REQUEST";
 export const CHAT_UPDATE_SUCCESS = "CHAT_UPDATE_SUCCESS";
 export const CHAT_UPDATE_FAIL = "CHAT_UPDATE_FAIL";
 
+// --- P1-D conversation management (pin / archive / mute / delete-for-me) ----
+export const CHAT_STATE_SUCCESS = "CHAT_STATE_SUCCESS";          // pin/archive/mute → upsert or drop
+export const CHAT_REMOVE_CONVERSATION = "CHAT_REMOVE_CONVERSATION"; // delete-for-me / archive → drop row
+
 // --- Report (§3.8 / §4.8) ---------------------------------------------------
 export const CHAT_REPORT_REQUEST = "CHAT_REPORT_REQUEST";
 export const CHAT_REPORT_SUCCESS = "CHAT_REPORT_SUCCESS";

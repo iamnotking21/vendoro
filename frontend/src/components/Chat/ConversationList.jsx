@@ -1,12 +1,22 @@
+import { useState } from 'react';
 import FormControl from '@mui/material/FormControl';
 import InputLabel from '@mui/material/InputLabel';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
+import Menu from '@mui/material/Menu';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import IconButton from '@mui/material/IconButton';
 import TextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import SearchIcon from '@mui/icons-material/Search';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import BlockIcon from '@mui/icons-material/Block';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import PushPinIcon from '@mui/icons-material/PushPin';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import NotificationsOffOutlinedIcon from '@mui/icons-material/NotificationsOffOutlined';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import Loader from '../Layouts/Loader';
 import PresenceIndicator from './PresenceIndicator';
 import { cid, conversationTitle, previewText, fmtTime } from './chatUtils';
@@ -45,12 +55,25 @@ const ConversationList = ({
     title = 'Chats',
     headerAction = null,
     emptyHint = 'No conversations yet.',
+    // P1-D: when provided, each row gets a kebab menu raising
+    // onConversationAction(id, 'pin'|'unpin'|'mute'|'unmute'|'archive'|'delete').
+    // Omitted (e.g. the shared-support inbox) → no per-row management UI.
+    onConversationAction,
 }) => {
     // Near-bottom scroll → fetch the next cursor page (support inbox infinite scroll).
     const handleScroll = (e) => {
         if (!hasMore || appending || !onLoadMore) return;
         const el = e.currentTarget;
         if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) onLoadMore();
+    };
+
+    // Per-row management menu (single shared MUI Menu anchored to the open row's kebab).
+    const [menu, setMenu] = useState({ anchor: null, conv: null });
+    const closeMenu = () => setMenu({ anchor: null, conv: null });
+    const runAction = (action) => {
+        const c = menu.conv;
+        closeMenu();
+        if (c) onConversationAction?.(cid(c), action);
     };
 
     return (
@@ -113,19 +136,31 @@ const ConversationList = ({
                             const unread = conv.unreadCount || 0;
                             const peerUserId = scope === 'admin' ? conv.customer : null;
                             return (
+                                <div key={id} className="relative group">
                                 <button
-                                    key={id}
                                     type="button"
                                     data-conversation-id={id}
                                     aria-current={isActive ? 'true' : undefined}
                                     onClick={() => onSelect?.(id)}
-                                    className={`w-full text-left px-4 py-3 border-b border-surface-border hover:bg-brand-50/60 transition-colors ${isActive ? 'bg-brand-50' : ''}`}
+                                    className={`w-full text-left px-4 py-3 border-b border-surface-border hover:bg-brand-50/60 transition-colors ${isActive ? 'bg-brand-50' : ''} ${onConversationAction ? 'pr-9' : ''}`}
                                 >
                                     <div className="flex items-center gap-2">
                                         <PresenceIndicator userId={peerUserId} size="sm" />
+                                        {conv.pinned && (
+                                            <>
+                                                <PushPinIcon className="text-brand-500 shrink-0" sx={{ fontSize: 14 }} aria-hidden="true" />
+                                                <span className="sr-only">Pinned</span>
+                                            </>
+                                        )}
                                         <span className={`flex-1 min-w-0 truncate text-sm ${unread ? 'font-semibold text-ink' : 'font-medium text-ink'}`}>
                                             {conversationTitle(conv, scope)}
                                         </span>
+                                        {conv.muted && (
+                                            <>
+                                                <NotificationsOffOutlinedIcon className="text-ink-muted shrink-0" sx={{ fontSize: 14 }} aria-hidden="true" />
+                                                <span className="sr-only">Muted</span>
+                                            </>
+                                        )}
                                         {conv.blocked && (
                                             <>
                                                 <BlockIcon className="text-red-400 shrink-0" sx={{ fontSize: 15 }} aria-hidden="true" />
@@ -158,6 +193,17 @@ const ConversationList = ({
                                         </div>
                                     </div>
                                 </button>
+                                {onConversationAction && (
+                                    <IconButton
+                                        size="small"
+                                        onClick={(e) => { e.stopPropagation(); setMenu({ anchor: e.currentTarget, conv }); }}
+                                        aria-label={`Options for ${conversationTitle(conv, scope)}`}
+                                        className="!absolute top-2 right-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                    >
+                                        <MoreVertIcon sx={{ fontSize: 18 }} />
+                                    </IconButton>
+                                )}
+                                </div>
                             );
                         })}
                         {appending && (
@@ -175,6 +221,38 @@ const ConversationList = ({
                     </>
                 )}
             </div>
+
+            {/* P1-D per-row management menu (single instance; anchored to the open kebab). */}
+            {onConversationAction && (
+                <Menu
+                    anchorEl={menu.anchor}
+                    open={!!menu.anchor}
+                    onClose={closeMenu}
+                    anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                    transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                >
+                    <MenuItem onClick={() => runAction(menu.conv?.pinned ? 'unpin' : 'pin')}>
+                        <ListItemIcon>
+                            {menu.conv?.pinned
+                                ? <PushPinOutlinedIcon fontSize="small" />
+                                : <PushPinIcon fontSize="small" />}
+                        </ListItemIcon>
+                        {menu.conv?.pinned ? 'Unpin' : 'Pin'}
+                    </MenuItem>
+                    <MenuItem onClick={() => runAction(menu.conv?.muted ? 'unmute' : 'mute')}>
+                        <ListItemIcon><NotificationsOffOutlinedIcon fontSize="small" /></ListItemIcon>
+                        {menu.conv?.muted ? 'Unmute' : 'Mute'}
+                    </MenuItem>
+                    <MenuItem onClick={() => runAction('archive')}>
+                        <ListItemIcon><ArchiveOutlinedIcon fontSize="small" /></ListItemIcon>
+                        Archive
+                    </MenuItem>
+                    <MenuItem onClick={() => runAction('delete')} className="!text-red-600">
+                        <ListItemIcon><DeleteOutlineIcon fontSize="small" className="text-red-600" /></ListItemIcon>
+                        Delete for me
+                    </MenuItem>
+                </Menu>
+            )}
         </div>
     );
 };

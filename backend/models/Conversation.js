@@ -138,13 +138,22 @@ const conversationSchema = new mongoose.Schema({
         ref: 'SupportTicket',
         default: null,
     },
-    // Phase 2 per-user archive / pin. Bounded arrays (<= participant count). Designed
-    // now so Phase 2 needs no migration; unused in MVP.
+    // P1-D per-user conversation management — ACTIVATED 2026-06-30. Bounded arrays
+    // (<= participant count) of the User ids who have pinned / archived / deleted-for-me
+    // this conversation. Per-user so the customer's view never mutates the support side.
+    // `deletedFor` is a SOFT delete-for-me ONLY: a support transcript is an audit record
+    // and is NEVER hard-deleted (strategy §3 / schema delete-cascade note) — the list query
+    // just excludes conversations whose `deletedFor` contains the viewer (mirrors
+    // Message.deletedFor[]). Per-user MUTE lives on the participant (notificationsMuted).
     archivedFor: {
         type: [mongoose.Schema.ObjectId],
         default: [],
     },
     pinnedFor: {
+        type: [mongoose.Schema.ObjectId],
+        default: [],
+    },
+    deletedFor: {
         type: [mongoose.Schema.ObjectId],
         default: [],
     },
@@ -191,6 +200,14 @@ conversationSchema.methods.serialize = function (viewerUserId) {
         ? this.participants.find((p) => p.user && p.user.toString() === viewer)
         : null;
 
+    // P1-D per-viewer management flags. Computed against the viewer id (the customer in
+    // their own list). The shared-support inbox passes null, so these are all false there
+    // (support does not pin/archive/mute/delete per-user in MVP).
+    const inList = (arr) => !!(viewer && Array.isArray(arr) && arr.some((u) => u && u.toString() === viewer));
+    const pinned = inList(this.pinnedFor);
+    const archived = inList(this.archivedFor);
+    const muted = !!(mine && mine.notificationsMuted);
+
     const lm = this.lastMessage && this.lastMessage.messageId
         ? {
             id: this.lastMessage.messageId.toString(),
@@ -219,6 +236,10 @@ conversationSchema.methods.serialize = function (viewerUserId) {
         lastMessageAt: this.lastMessageAt,
         relatedTicket: this.relatedTicket ? this.relatedTicket.toString() : null,
         unreadCount: mine ? mine.unreadCount : 0,
+        // P1-D per-viewer management flags (false in the shared-support inbox).
+        pinned,
+        archived,
+        muted,
         createdAt: this.createdAt,
         updatedAt: this.updatedAt,
     };

@@ -24,6 +24,7 @@ const MessageThread = ({
     onLoadOlder,
     onRetry,
     onDiscard,
+    onReply,
     header = null,
     footer = null,
 }) => {
@@ -144,9 +145,11 @@ const MessageThread = ({
                             key={cid(m)}
                             message={m}
                             mine={m.senderRole === viewerRole}
+                            viewerRole={viewerRole}
                             peerLabel={peerLabel}
                             onRetry={() => onRetry?.(m)}
                             onDiscard={() => onDiscard?.(m)}
+                            onReply={onReply ? () => onReply(m) : undefined}
                         />
                     ))
                 )}

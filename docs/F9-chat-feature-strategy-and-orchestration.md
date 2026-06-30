@@ -199,13 +199,17 @@ Effort: **S** ≈ ½–1 chain-day · **M** ≈ 1–2 · **L** ≈ 3+ (reuse of 
 
 ### Phase 2 — P1: attachments, notifications, conversation management
 
-| Slice | Scope | Effort | Lead agents |
-|-------|-------|--------|-------------|
-| **P1-A** Image + file sharing | self-hosted upload endpoint (local disk/GridFS), `attachments[]`, `type:'image'\|'file'`, validation, attachment render | L | backend-engineer, security-hardening-expert, database-architect, ui-component-designer |
-| **P1-B** Offline notify (email + desktop) | email-on-new-message (reuse mailer), browser `Notification` API | M | integration-engineer, frontend-architect |
-| **P1-C** Quote-reply | `replyTo` send + render | S | backend-engineer, ui-component-designer |
-| **P1-D** Conversation mgmt | pin / archive / mute / delete-for-me (`pinnedFor`/`archivedFor`/`notificationsMuted`/soft-delete) | M | backend-engineer, frontend-architect |
-| **P1-E** Emoji picker | FE composer enhancement | S | ui-component-designer |
+**STATUS: Phase 2 (P1-A … P1-E) SHIPPED 2026-06-30** — all five slices built + tested (backend
+289 jest pass incl. concurrency/atomic + IDOR; frontend 113 chat tests pass; production build
+clean). Contracts updated: api §P1-B/C/D, schema §7. See the changelogs in the contract docs.
+
+| Slice | Scope | Effort | Status |
+|-------|-------|--------|--------|
+| **P1-A** Image + file sharing | self-hosted upload endpoint (local disk/GridFS), `attachments[]`, `type:'image'\|'file'`, validation, attachment render | L | ✅ shipped (+ image-size dims, serve limiter, GC sweep) |
+| **P1-B** Offline notify (email + desktop) | email-on-new-message (reuse mailer), browser `Notification` API | M | ✅ shipped (`utils/chatNotify`, `useChatDesktopNotifications`) |
+| **P1-C** Quote-reply | `replyTo` send + denormalized `replyPreview` render | S | ✅ shipped |
+| **P1-D** Conversation mgmt | pin / archive / mute / delete-for-me (`pinnedFor`/`archivedFor`/`notificationsMuted`/soft-delete) | M | ✅ shipped (atomic per-user writes) |
+| **P1-E** Emoji picker | FE composer enhancement | S | ✅ shipped (curated, dependency-free) |
 
 ### Phase 3 — P2: rich messaging + agent productivity
 

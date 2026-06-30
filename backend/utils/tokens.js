@@ -8,8 +8,26 @@ const RefreshToken = require('../models/refreshTokenModel');
 // keep verifying. REFRESH_TOKEN_SECRET must DIFFER so an access token can never be
 // replayed as a refresh token; if unset we derive a distinct value from JWT_SECRET.
 const ACCESS_SECRET = process.env.ACCESS_TOKEN_SECRET || process.env.JWT_SECRET;
+// Only derive the refresh secret when a base secret exists — otherwise the
+// template literal would silently produce the string "undefined_refresh", a
+// publicly-known key that signs forgeable refresh tokens (fail-open). Leave it
+// undefined so the guard below fails loudly instead.
 const REFRESH_SECRET =
-    process.env.REFRESH_TOKEN_SECRET || `${process.env.JWT_SECRET}_refresh`;
+    process.env.REFRESH_TOKEN_SECRET ||
+    (process.env.JWT_SECRET ? `${process.env.JWT_SECRET}_refresh` : undefined);
+
+// Fail fast at module load with a clear message rather than surfacing the opaque
+// jsonwebtoken `secretOrPrivateKey must have a value` at the first sign() call.
+if (!ACCESS_SECRET) {
+    throw new Error('[tokens] ACCESS_TOKEN_SECRET / JWT_SECRET is not set — cannot sign access tokens');
+}
+if (!REFRESH_SECRET) {
+    throw new Error('[tokens] REFRESH_TOKEN_SECRET is not set and could not be derived (JWT_SECRET missing)');
+}
+// An access token must never be replayable as a refresh token (see note above).
+if (REFRESH_SECRET === ACCESS_SECRET) {
+    throw new Error('[tokens] REFRESH secret must differ from ACCESS secret');
+}
 const ACCESS_EXPIRE = process.env.ACCESS_TOKEN_EXPIRE || '15m';
 const REFRESH_EXPIRE = process.env.REFRESH_TOKEN_EXPIRE || '7d';
 

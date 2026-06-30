@@ -2,9 +2,18 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
 const ChatReport = require('../models/ChatReport');
+const ChatAttachment = require('../models/ChatAttachment');
 const asyncErrorHandler = require('../middlewares/asyncErrorHandler');
 const ErrorHandler = require('../utils/errorHandler');
 const { publishMessage, publishReceipt, publishTyping } = require('../realtime/chatEvents');
+const { notifyOnNewMessage } = require('../utils/chatNotify');
+const store = require('../config/chatAttachmentStore');
+const {
+    validateUpload,
+    enforceSizeCap,
+    sanitizeFilename,
+    probeDimensions,
+} = require('../utils/chatAttachmentValidation');
 
 // F9 real-time chat — the customer<->shared-Support live-chat controller. Implements
 // the FROZEN api contract (docs/F9-chat-api-contract.md) verbatim. Mirrors
@@ -18,6 +27,11 @@ const { publishMessage, publishReceipt, publishTyping } = require('../realtime/c
 // party has user:null, so admin responses overwrite the top-level unreadCount via
 // serializeForSupport (api §9-C). Per-message publishes are post-commit hints (never
 // gates) and route through realtime/chatEvents.js, the one place channel strings live.
+//
+// P1-A (attachments) is layered additively (api §P1-A): two upload handlers + one
+// IDOR-gated serve handler, plus the send handlers gain an optional `attachments:[id]`
+// body. The backing store is hidden behind the swappable config/chatAttachmentStore.js
+// adapter (GridFS); this controller touches ONLY that adapter + the ChatAttachment model.
 
 // Coerce ONLY genuine strings; arrays/objects become '' (injection guard) — exactly
 // supportController.str so body fields cannot smuggle query operators.
@@ -26,6 +40,8 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const MAX_BODY_LEN = 5000;        // schema cap (differs from the ticket 2000 cap — api §9-D)
 const MAX_DETAILS_LEN = 2000;     // ChatReport.details cap (api §3.8)
 const MAX_SUBJECT_LEN = 150;      // Conversation.subject cap
+const MAX_ATTACHMENTS = 10;       // per-message attachment cap (api §P1-A.3; schema §3B backstop)
+const REPLY_PREVIEW_LEN = 160;    // P1-C quote-reply denormalized body-snippet cap
 
 const CONV_STATUSES = ['open', 'closed'];
 const REPORT_REASONS = ['spam', 'abuse', 'harassment', 'other'];
@@ -150,20 +166,131 @@ async function queryMessageHistory(req, conversationId, viewerId) {
     return { items, hasMore, nextCursor };
 }
 
-// Validate the send body shared by §3.5 / §4.4. Returns the trimmed body or throws 400.
-const validateSendBody = (req) => {
+// Build the immutable embedded PUBLIC SNAPSHOT for Message.attachments[] from a
+// ChatAttachment doc (schema §3B). These STORED fields, run back through
+// Message.serialize(), produce an object byte-identical to ChatAttachment.serialize()
+// (the "one serialize shape" guarantee). storageKey / uploader / bind-state are NEVER
+// copied here — they stay internal on ChatAttachment.
+const attachmentSnapshot = (att) => ({
+    attachment: att._id,
+    type: att.type,
+    filename: att.filename,
+    mimeType: att.mimeType,
+    size: att.size,
+    width: att.width != null ? att.width : null,
+    height: att.height != null ? att.height : null,
+});
+
+// Bind each referenced attachment to the just-inserted message (part of the send write,
+// schema §3C / api §P1-A.3 #7). The `boundAt: null` in the filter makes the bind ITSELF
+// the replay guard (a concurrent double-send of the same id binds at most once). Mongo
+// does not cascade or enforce this — it is the controller's invariant.
+async function bindAttachments(docs, conversation, message) {
+    if (!docs.length) return;
+    await ChatAttachment.updateMany(
+        { _id: { $in: docs.map((d) => d._id) }, boundAt: null },
+        { $set: { conversation: conversation._id, message: message._id, boundAt: new Date() } },
+    );
+}
+
+// Validate + resolve the send payload shared by §3.5 / §4.4 (api §P1-A.3). Returns
+// { body, type, attachmentDocs } or throws ErrorHandler(400). Runs the entire 400 stage
+// including the IDOR-critical bind-time ownership check; the caller then applies the
+// frozen 404/403/409 preconditions and persists. `senderRole` is 'customer' | 'support'.
+async function resolveSendPayload(req, senderRole) {
     const body = str(req.body.body);
-    if (!body) {
-        throw new ErrorHandler('Please enter a message', 400);
+
+    // replyTo: optional quote-reply target id. Only its FORMAT is validated here (400
+    // before any ownership lookup); same-conversation membership is checked after the
+    // conversation is loaded (resolveReplyTo) since it needs the conversation id.
+    let replyToId = null;
+    if (req.body.replyTo !== undefined && req.body.replyTo !== null && req.body.replyTo !== '') {
+        const candidate = str(req.body.replyTo);
+        if (!mongoose.isValidObjectId(candidate)) {
+            throw new ErrorHandler('Invalid replyTo', 400);
+        }
+        replyToId = candidate;
+    }
+
+    // attachments: optional array of ChatAttachment ids, max MAX_ATTACHMENTS.
+    let attachmentIds = [];
+    if (req.body.attachments !== undefined && req.body.attachments !== null) {
+        if (!Array.isArray(req.body.attachments)) {
+            throw new ErrorHandler('attachments must be an array', 400);
+        }
+        attachmentIds = req.body.attachments;
+    }
+    if (attachmentIds.length > MAX_ATTACHMENTS) {
+        throw new ErrorHandler(`A message cannot carry more than ${MAX_ATTACHMENTS} attachments`, 400);
+    }
+    const hasAttachments = attachmentIds.length > 0;
+
+    // The ONE relaxation (api §P1-A.3 #1): valid iff body non-empty OR >=1 attachment.
+    if (!body && !hasAttachments) {
+        throw new ErrorHandler('Please enter a message or attach a file', 400);
     }
     if (body.length > MAX_BODY_LEN) {
         throw new ErrorHandler(`Message cannot exceed ${MAX_BODY_LEN} characters`, 400);
     }
-    if (req.body.type !== undefined && req.body.type !== null && str(req.body.type) !== 'text') {
-        throw new ErrorHandler('Only text messages are supported', 400);
+
+    // No attachments -> frozen MVP rule: `type` must be 'text' (or absent) -> else 400.
+    if (!hasAttachments) {
+        if (req.body.type !== undefined && req.body.type !== null && str(req.body.type) !== 'text') {
+            throw new ErrorHandler('Only text messages are supported', 400);
+        }
+        return { body, type: 'text', attachmentDocs: [], replyToId };
     }
-    return body;
-};
+
+    // Bind-time ownership/replay check (IDOR-critical, api §P1-A.3 #5). ONE generic 400
+    // for every failure (bad id / missing / not yours / already bound) so an attacker
+    // learns nothing — same no-leak discipline as the 404 resource rule. Blocks attaching
+    // someone else's upload or replaying a bound attachment onto a second message.
+    const docs = [];
+    for (const rawId of attachmentIds) {
+        if (typeof rawId !== 'string' || !mongoose.isValidObjectId(rawId)) {
+            throw new ErrorHandler('One or more attachments are invalid', 400);
+        }
+        const att = await ChatAttachment.findById(rawId);
+        if (!att) {
+            throw new ErrorHandler('One or more attachments are invalid', 400);
+        }
+        const ownedBySender = senderRole === 'support'
+            ? att.uploaderRole === 'support'
+            : (att.uploaderUser && att.uploaderUser.toString() === req.user._id.toString());
+        if (!ownedBySender || att.boundAt !== null) {
+            throw new ErrorHandler('One or more attachments are invalid', 400);
+        }
+        docs.push(att);
+    }
+
+    // Server-DERIVED message type (api §P1-A.3 #4): all-image -> 'image', any non-image
+    // (or mixed) -> 'file'. The client-sent `type` is ignored in favor of this.
+    const type = docs.every((d) => d.type === 'image') ? 'image' : 'file';
+    return { body, type, attachmentDocs: docs, replyToId };
+}
+
+// P1-C — resolve an optional quote-reply target to its stored ref + denormalized preview.
+// The replied-to message MUST belong to THIS conversation (a cross-conversation or missing
+// replyTo is a 400 — checked here because it needs the loaded conversation id). Returns
+// { replyTo, replyPreview } (both null when there is no replyTo). The preview is a bounded
+// snapshot embedded on the new message so history renders the quote join-free.
+async function resolveReplyTo(replyToId, conversationId) {
+    if (!replyToId) return { replyTo: null, replyPreview: null };
+    const target = await Message.findOne({ _id: replyToId, conversation: conversationId });
+    if (!target) {
+        throw new ErrorHandler('Cannot reply to that message', 400);
+    }
+    return {
+        replyTo: target._id,
+        replyPreview: {
+            senderRole: target.senderRole,
+            type: target.type,
+            // short plain-text snippet; attachment-only targets have an empty body and the
+            // client renders a kind label off `type` instead.
+            body: (target.body || '').slice(0, REPLY_PREVIEW_LEN),
+        },
+    };
+}
 
 // Validate the report body shared by §3.8 / §4.8. Returns { reason, details } or throws.
 const validateReportBody = (req) => {
@@ -179,6 +306,8 @@ const validateReportBody = (req) => {
 };
 
 // Build the denormalized lastMessage snapshot from a freshly-inserted message.
+// For an attachment-only message `body` is '' and `type` is 'image'/'file' (the list UI
+// renders a "Photo"/"Attachment" affordance off `type` — schema §2 LastMessage note).
 const lastMessageSnapshot = (message) => ({
     messageId: message._id,
     body: message.body,
@@ -187,6 +316,28 @@ const lastMessageSnapshot = (message) => ({
     senderUser: message.senderUser,
     at: message.createdAt,
 });
+
+// Post-send conversation update (§3.5 / §4.4). ATOMIC, positional, NOT conversation.save()
+// (M2 lost-update fix). The NON-sender party's `unreadCount` is bumped with `$inc` on the
+// matched array element and the denormalized `lastMessage`/`lastMessageAt` are `$set`
+// together — so this write touches ONLY the other party's counter and the snapshot. A
+// full-document `save()` here would re-serialize the WHOLE participants[] array from a
+// doc loaded BEFORE this send, silently clobbering a concurrent mark-read that reset the
+// other party's watermark (and vice-versa). `$inc`/`$set` on the single matched element is
+// commutative across concurrent sends, so N concurrent sends produce exactly N increments.
+// `otherRole` is the recipient ('support' for a customer send, 'customer' for an admin reply).
+async function applySendToConversation(conversation, otherRole, message) {
+    await Conversation.updateOne(
+        { _id: conversation._id, 'participants.role': otherRole },
+        {
+            $inc: { 'participants.$.unreadCount': 1 },
+            $set: {
+                lastMessage: lastMessageSnapshot(message),
+                lastMessageAt: message.createdAt,
+            },
+        },
+    );
+}
 
 // Mark the conversation read for `actorRole`: flip the OTHER party's unread messages
 // (sent|delivered -> read) and reset the actor's watermark. Single-document reset +
@@ -219,15 +370,28 @@ async function markConversationRead(conversation, actorRole, actorUserId, upToMe
         $push: { receipts: { role: actorRole, user: actorUserId, at: now } },
     });
 
-    // Reset the actor's participant watermark (single-document atomic). Keep the prior
-    // lastReadMessageId when there is nothing newer (idempotent no-op preserves it).
+    // Reset the actor's participant watermark. Persisted as a POSITIONAL atomic update
+    // (NOT conversation.save(): M2 lost-update fix). A full save() would rewrite the whole
+    // participants[] array from the doc loaded before this read, clobbering a CONCURRENT
+    // send's `$inc` on the OTHER party. The in-memory doc is updated in lockstep so the
+    // caller's serialize() reflects the reset. Keep the prior lastReadMessageId when there
+    // is nothing newer (idempotent no-op preserves it).
     const actorParty = conversation.participants.find((p) => p.role === actorRole);
     if (actorParty) {
         actorParty.unreadCount = 0;
         if (watermark) actorParty.lastReadMessageId = watermark;
         actorParty.lastReadAt = now;
+
+        const set = {
+            'participants.$.unreadCount': 0,
+            'participants.$.lastReadAt': now,
+        };
+        if (watermark) set['participants.$.lastReadMessageId'] = watermark;
+        await Conversation.updateOne(
+            { _id: conversation._id, 'participants.role': actorRole },
+            { $set: set },
+        );
     }
-    await conversation.save();
 
     return actorParty && actorParty.lastReadMessageId ? actorParty.lastReadMessageId : null;
 }
@@ -290,9 +454,18 @@ exports.findOrCreateConversation = asyncErrorHandler(async (req, res, next) => {
     res.status(201).json({ success: true, conversation: conversation.serialize(req.user._id) });
 });
 
-// GET /api/v1/chat/conversations — list my conversations (+ search). §3.2
+// GET /api/v1/chat/conversations — list my conversations (+ search). §3.2 (+ P1-D)
 exports.listConversations = asyncErrorHandler(async (req, res, next) => {
-    const { items, hasMore, nextCursor } = await queryConversationList(req, { customer: req.user._id });
+    // P1-D: never list a conversation the viewer has deleted-for-me. The `archived` view
+    // toggle defaults to HIDING archived threads; `?archived=true` returns ONLY archived
+    // ones (the "Archived" tab). Both are per-user array membership tests on the viewer id.
+    const baseFilter = { customer: req.user._id, deletedFor: { $ne: req.user._id } };
+    if (str(req.query.archived) === 'true') {
+        baseFilter.archivedFor = req.user._id;
+    } else {
+        baseFilter.archivedFor = { $ne: req.user._id };
+    }
+    const { items, hasMore, nextCursor } = await queryConversationList(req, baseFilter);
 
     res.status(200).json({
         success: true,
@@ -337,11 +510,12 @@ exports.getMessages = asyncErrorHandler(async (req, res, next) => {
     });
 });
 
-// POST /api/v1/chat/conversations/:id/messages — send a message. §3.5
-// Precedence: 400 body -> 404 ownership -> 403 blocked -> 409 closed. (429 is the
-// chatSendLimiter at the route, before this handler.)
+// POST /api/v1/chat/conversations/:id/messages — send a message. §3.5 (+ §P1-A.3)
+// Precedence: 400 body/attachments+bind-check -> 404 ownership -> 403 blocked -> 409
+// closed. (429 is the chatSendLimiter at the route, before this handler.)
 exports.sendMessage = asyncErrorHandler(async (req, res, next) => {
-    const body = validateSendBody(req); // 400 before any lookup
+    // 400 stage (incl. the IDOR bind-check) runs before any ownership lookup.
+    const { body, type, attachmentDocs, replyToId } = await resolveSendPayload(req, 'customer');
 
     if (!mongoose.isValidObjectId(req.params.id)) {
         return next(new ErrorHandler('Conversation not found', 404));
@@ -360,23 +534,30 @@ exports.sendMessage = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler('This conversation is closed', 409));
     }
 
-    // Two-document write, message FIRST (schema §6); the publish is a post-commit hint.
+    // P1-C: resolve the optional quote-reply target within THIS conversation (400 if foreign).
+    const { replyTo, replyPreview } = await resolveReplyTo(replyToId, conversation._id);
+
+    // Message FIRST (schema §6), with the embedded attachment snapshots; THEN bind each
+    // ChatAttachment; THEN the Conversation update. The publish is a post-commit hint.
     const message = await Message.create({
         conversation: conversation._id,
         senderRole: 'customer',
         senderUser: req.user._id,
-        type: 'text',
+        type,
         body,
         status: 'sent',
+        attachments: attachmentDocs.map(attachmentSnapshot),
+        replyTo,
+        replyPreview,
     });
 
-    const support = conversation.participants.find((p) => p.role === 'support');
-    if (support) support.unreadCount += 1; // bump the NON-sender (support) unread
-    conversation.lastMessage = lastMessageSnapshot(message);
-    conversation.lastMessageAt = message.createdAt;
-    await conversation.save();
+    await bindAttachments(attachmentDocs, conversation, message);
+
+    // Atomic positional bump of the NON-sender (support) unread + denormalized snapshot.
+    await applySendToConversation(conversation, 'support', message);
 
     publishMessage(conversation, message); // post-commit: user:<cust> + support:inbox
+    await notifyOnNewMessage(conversation, message); // P1-B offline email (best-effort)
 
     res.status(201).json({ success: true, message: message.serialize() });
 });
@@ -479,6 +660,192 @@ exports.reportConversation = asyncErrorHandler(async (req, res, next) => {
     res.status(201).json({ success: true });
 });
 
+// PATCH /api/v1/chat/conversations/:id/state — per-user pin / archive / mute (P1-D).
+// Owner-scoped (404 no-leak). Each flag is applied atomically to the viewer's slot:
+// pinnedFor/archivedFor are per-user id arrays ($addToSet/$pull); mute is the customer
+// participant's notificationsMuted. Body may carry any subset of { pinned, archived, muted }.
+exports.setConversationState = asyncErrorHandler(async (req, res, next) => {
+    const readBool = (key) => {
+        if (req.body[key] === undefined || req.body[key] === null) return undefined;
+        if (typeof req.body[key] !== 'boolean') {
+            throw new ErrorHandler(`${key} must be a boolean`, 400);
+        }
+        return req.body[key];
+    };
+    const pinned = readBool('pinned');
+    const archived = readBool('archived');
+    const muted = readBool('muted');
+    if (pinned === undefined && archived === undefined && muted === undefined) {
+        return next(new ErrorHandler('Provide at least one of: pinned, archived, muted', 400));
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    const update = {};
+    const addOrPull = (flag, field) => {
+        if (flag === undefined) return;
+        const op = flag ? '$addToSet' : '$pull';
+        update[op] = { ...(update[op] || {}), [field]: req.user._id };
+    };
+    addOrPull(pinned, 'pinnedFor');
+    addOrPull(archived, 'archivedFor');
+    const options = {};
+    if (muted !== undefined) {
+        update.$set = { 'participants.$[c].notificationsMuted': muted };
+        options.arrayFilters = [{ 'c.role': 'customer' }];
+    }
+
+    const result = await Conversation.updateOne(
+        { _id: req.params.id, customer: req.user._id },
+        update,
+        options,
+    );
+    if (result.matchedCount === 0) {
+        return next(new ErrorHandler('Conversation not found', 404)); // no-leak
+    }
+
+    const conversation = await Conversation.findById(req.params.id);
+    res.status(200).json({ success: true, conversation: conversation.serialize(req.user._id) });
+});
+
+// DELETE /api/v1/chat/conversations/:id — delete-for-me (P1-D). SOFT only: adds the viewer
+// to deletedFor[] so their list excludes it. A support transcript is an audit record and is
+// NEVER hard-deleted (strategy §3 / schema delete-cascade note). Idempotent (404 no-leak on
+// a foreign/missing id; a second delete-for-me is a harmless no-op that still 200s).
+exports.deleteConversation = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const result = await Conversation.updateOne(
+        { _id: req.params.id, customer: req.user._id },
+        { $addToSet: { deletedFor: req.user._id } },
+    );
+    if (result.matchedCount === 0) {
+        return next(new ErrorHandler('Conversation not found', 404)); // no-leak
+    }
+    res.status(200).json({ success: true });
+});
+
+// POST /api/v1/chat/attachments — customer uploads one attachment. §P1-A.1
+exports.uploadAttachment = asyncErrorHandler(async (req, res, next) => {
+    const attachment = await handleUpload(req, 'customer');
+    res.status(201).json({ success: true, attachment: attachment.serialize() });
+});
+
+// GET /api/v1/chat/attachments/:id — IDOR-gated stream (customer + admin). §P1-A.6
+exports.serveAttachment = asyncErrorHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Attachment not found', 404)); // no-leak
+    }
+    const attachment = await ChatAttachment.findById(req.params.id);
+    if (!attachment) {
+        return next(new ErrorHandler('Attachment not found', 404)); // no-leak
+    }
+
+    // IDOR gate (api §P1-A.6.4). Allow IFF any of:
+    //  (1) uploader (unbound-preview window): uploaderUser === viewer;
+    //  (2) bound && admin (Shared Support sees any bound thread's attachments);
+    //  (3) bound && the bound conversation, RE-FETCHED, is owned by this customer
+    //      (ownership re-checked in-query — never trust the stored conversation alone).
+    // Otherwise 404 (NEVER 403 — an id-iterating attacker cannot tell "exists but not
+    // yours" from "not found"). Unbound attachments are visible ONLY to their uploader.
+    let allowed = false;
+    if (attachment.uploaderUser && attachment.uploaderUser.toString() === req.user._id.toString()) {
+        allowed = true; // rule 1
+    } else if (attachment.conversation) {
+        if (req.user.role === 'admin') {
+            allowed = true; // rule 2
+        } else {
+            const conv = await Conversation.findOne({
+                _id: attachment.conversation,
+                customer: req.user._id,
+            });
+            if (conv) allowed = true; // rule 3
+        }
+    }
+    if (!allowed) {
+        return next(new ErrorHandler('Attachment not found', 404)); // no-leak
+    }
+
+    // Headers (api §P1-A.6): the stored VALIDATED content type only, nosniff always,
+    // inline for images / forced attachment for files, per-viewer private cache.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader('Content-Length', String(attachment.size));
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader(
+        'Content-Disposition',
+        attachment.type === 'image'
+            ? 'inline'
+            : `attachment; filename="${attachment.filename}"`,
+    );
+
+    const stream = store.getStream(attachment.storageKey);
+    stream.on('error', (err) => {
+        // Bytes missing/unreadable. If nothing flushed yet, surface a no-leak 404;
+        // otherwise the body is already mid-stream — tear the socket down.
+        if (!res.headersSent) {
+            next(new ErrorHandler('Attachment not found', 404));
+        } else {
+            res.destroy(err);
+        }
+    });
+    stream.pipe(res);
+});
+
+// Shared upload pipeline for the customer (§P1-A.1a) + admin (§P1-A.1b) endpoints.
+// express-fileupload (mounted ROUTE-LEVEL with a hard fileSize cap in chatRoute.js, NOT
+// globally — security F1) delivers the multipart file on req.files.file with the raw
+// bytes in `.data`. BYTES-FIRST (schema §3C): write to the store, THEN insert the
+// ChatAttachment record pointing at the returned storageKey.
+async function handleUpload(req, uploaderRole) {
+    let file = req.files && req.files.file;
+    if (Array.isArray(file)) file = file[0]; // one attachment per request (api §P1-A.1)
+    if (!file || !file.data || file.data.length === 0) {
+        throw new ErrorHandler('Please attach a file', 400);
+    }
+
+    // 413 (security F1.4): the route-level fileSize cap (the DoS ceiling) truncated the
+    // stream — busboy stopped buffering past FILE_MAX_BYTES and flagged `truncated`.
+    // Reject BEFORE the magic-byte sniff / GridFS write so an over-cap upload persists
+    // NOTHING (no bytes, no record). The per-class enforceSizeCap below still applies the
+    // tighter 10MB image cap to files that arrive whole.
+    if (file.truncated === true) {
+        throw new ErrorHandler('Attachment is too large', 413);
+    }
+
+    const buffer = file.data;
+    // 415 — magic-byte sniff + allowlist (NOT the client header). 413 — per-class cap.
+    const { type, mimeType } = validateUpload(buffer, file.mimetype);
+    enforceSizeCap(type, buffer.length);
+
+    const filename = sanitizeFilename(file.name);
+    const { width, height } = type === 'image'
+        ? probeDimensions(buffer)
+        : { width: null, height: null };
+
+    const storageKey = await store.put(buffer, { filename, contentType: mimeType });
+
+    const attachment = await ChatAttachment.create({
+        uploaderUser: req.user._id,
+        uploaderRole,
+        type,
+        storageKey,
+        mimeType,
+        filename,
+        size: buffer.length,
+        width,
+        height,
+        conversation: null,
+        message: null,
+        boundAt: null,
+    });
+
+    return attachment;
+}
+
 // ============================================================================
 // SUPPORT (admin) endpoints — isAuthenticatedUser + authorizeRoles('admin').
 // Shared Support identity: no per-row ownership; support party resolved by
@@ -532,10 +899,11 @@ exports.adminGetMessages = asyncErrorHandler(async (req, res, next) => {
     });
 });
 
-// POST /api/v1/admin/chat/conversations/:id/messages — reply as support. §4.4
+// POST /api/v1/admin/chat/conversations/:id/messages — reply as support. §4.4 (+ §P1-A.3)
 // NOT blocked-gated (an admin may respond to a blocked thread). 409 if closed.
 exports.adminSendMessage = asyncErrorHandler(async (req, res, next) => {
-    const body = validateSendBody(req); // 400 before lookup
+    // 400 stage (incl. the IDOR bind-check; admin may only bind uploaderRole:'support').
+    const { body, type, attachmentDocs, replyToId } = await resolveSendPayload(req, 'support');
 
     if (!mongoose.isValidObjectId(req.params.id)) {
         return next(new ErrorHandler('Conversation not found', 404));
@@ -548,25 +916,37 @@ exports.adminSendMessage = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler('This conversation is closed', 409));
     }
 
+    // P1-C: resolve the optional quote-reply target within THIS conversation (400 if foreign).
+    const { replyTo, replyPreview } = await resolveReplyTo(replyToId, conversation._id);
+
     // Shared Support identity: senderUser stays null (api §9-A).
     const message = await Message.create({
         conversation: conversation._id,
         senderRole: 'support',
         senderUser: null,
-        type: 'text',
+        type,
         body,
         status: 'sent',
+        attachments: attachmentDocs.map(attachmentSnapshot),
+        replyTo,
+        replyPreview,
     });
 
-    const customer = conversation.participants.find((p) => p.role === 'customer');
-    if (customer) customer.unreadCount += 1; // bump the NON-sender (customer) unread
-    conversation.lastMessage = lastMessageSnapshot(message);
-    conversation.lastMessageAt = message.createdAt;
-    await conversation.save();
+    await bindAttachments(attachmentDocs, conversation, message);
+
+    // Atomic positional bump of the NON-sender (customer) unread + denormalized snapshot.
+    await applySendToConversation(conversation, 'customer', message);
 
     publishMessage(conversation, message); // post-commit: user:<cust> + support:inbox
+    await notifyOnNewMessage(conversation, message); // P1-B offline email (best-effort)
 
     res.status(201).json({ success: true, message: message.serialize() });
+});
+
+// POST /api/v1/admin/chat/attachments — support (admin) uploads one attachment. §P1-A.1
+exports.adminUploadAttachment = asyncErrorHandler(async (req, res, next) => {
+    const attachment = await handleUpload(req, 'support');
+    res.status(201).json({ success: true, attachment: attachment.serialize() });
 });
 
 // POST /api/v1/admin/chat/conversations/:id/read — support marks read. §4.5
@@ -697,3 +1077,14 @@ exports.adminReportConversation = asyncErrorHandler(async (req, res, next) => {
 
     res.status(201).json({ success: true });
 });
+
+// ----------------------------------------------------------------------------
+// DELETE-CASCADE (schema §3C / §6). There is no message- or attachment-delete endpoint
+// in the frozen MVP/P1-A surface, so the only live reclamation path is the orphan GC
+// sweep of never-bound uploads — IMPLEMENTED in backend/jobs/chatAttachmentSweep.js and
+// started from the server bootstrap (security F2). It removes the GridFS bytes via
+// store.remove(storageKey) and then deletes the ChatAttachment row. When a future Phase-2
+// delete-for-everyone / hard-delete endpoint lands, it MUST likewise call
+// store.remove(attachment.storageKey) for each affected bound attachment AFTER the DB
+// delete — Mongo does not cascade to the GridFS bytes.
+// ----------------------------------------------------------------------------

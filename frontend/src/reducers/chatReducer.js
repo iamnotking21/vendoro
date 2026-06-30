@@ -33,6 +33,8 @@ import {
     CHAT_REPORT_REQUEST,
     CHAT_REPORT_SUCCESS,
     CHAT_REPORT_FAIL,
+    CHAT_STATE_SUCCESS,
+    CHAT_REMOVE_CONVERSATION,
     CHAT_LIVE_MESSAGE,
     CHAT_LIVE_RECEIPT,
     CHAT_LIVE_TYPING,
@@ -122,9 +124,14 @@ const emptyBucket = () => ({
     hasMore: false,
 });
 
-// Activity sort: lastMessageAt desc, id desc as a stable tiebreak.
+// Activity sort: P1-D pinned rows float to the top, then lastMessageAt desc, id desc as a
+// stable tiebreak. `pinned` is a per-viewer flag from Conversation.serialize (false in the
+// shared-support inbox, so this is a no-op there).
 const sortByActivity = (list) =>
     [...list].sort((a, b) => {
+        const pa = a.pinned ? 1 : 0;
+        const pb = b.pinned ? 1 : 0;
+        if (pb !== pa) return pb - pa;
         const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
         const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
         if (tb !== ta) return tb - ta;
@@ -511,6 +518,32 @@ export const chatReducer = (state = initialState, { type, payload }) => {
             return { ...state, reporting: false };
         case CHAT_REPORT_FAIL:
             return { ...state, reporting: false, error: payload };
+
+        // --- P1-D conversation management ----------------------------------
+        case CHAT_STATE_SUCCESS: {
+            // Archiving drops the row from the default list; pin/mute keep it (re-sorted,
+            // pinned-first). If the archived thread was open, close it.
+            const c = payload.conversation;
+            const conversations = c.archived
+                ? (state.conversations || []).filter((x) => cid(x) !== cid(c))
+                : upsertConversation(state.conversations, c);
+            return {
+                ...state,
+                conversations,
+                activeId: c.archived && state.activeId === cid(c) ? null : state.activeId,
+            };
+        }
+        case CHAT_REMOVE_CONVERSATION: {
+            const { conversationId } = payload;
+            const rest = { ...state.messagesByConv };
+            delete rest[conversationId];
+            return {
+                ...state,
+                conversations: (state.conversations || []).filter((c) => cid(c) !== conversationId),
+                messagesByConv: rest,
+                activeId: state.activeId === conversationId ? null : state.activeId,
+            };
+        }
 
         // --- live: message frame -------------------------------------------
         case CHAT_LIVE_MESSAGE: {

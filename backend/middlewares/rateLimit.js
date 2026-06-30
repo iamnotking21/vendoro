@@ -139,6 +139,30 @@ const chatReportLimiter = makeLimiter({
     message: 'Too many reports submitted, please try again later.',
 });
 
+// F9 P1-A ATTACHMENT UPLOAD backstop (customer §P1-A.1 + admin §P1-A.1). Uploads are
+// heavier than sends (GridFS write + magic-byte sniff + optional image probe), so the
+// per-action cap (20/min) sits BELOW chatSendLimiter (30). Same store/skip/envelope as
+// every other limiter; DISABLE_RATE_LIMIT skips it in tests.
+const chatUploadLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_UPLOAD_MAX, 20),
+    prefix: 'rl:chatupload:',
+    message: 'You are uploading too fast, please slow down.',
+});
+
+// F9 P1-A ATTACHMENT SERVE backstop (customer + admin §P1-A.6). The serve endpoint is a
+// cheap cookie-gated GridFS read, but each bound image renders via its own
+// /chat/attachments/:id request, so a thread with many images legitimately fans out — the
+// cap is therefore HIGHER than send/upload (120/min) to never throttle normal rendering
+// while still capping an id-iterating hotlink storm well below what the global 600/15min
+// alone permits. Closes audit F3 (was: serve relied on the global limiter only).
+const chatAttachmentServeLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_SERVE_MAX, 120),
+    prefix: 'rl:chatserve:',
+    message: 'Too many attachment requests, please slow down.',
+});
+
 module.exports = {
     makeLimiter,
     globalLimiter,
@@ -153,4 +177,6 @@ module.exports = {
     chatSendLimiter,
     chatTypingLimiter,
     chatReportLimiter,
+    chatUploadLimiter,
+    chatAttachmentServeLimiter,
 };
