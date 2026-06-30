@@ -115,6 +115,148 @@ describe('M2 atomic unread/lastMessage counter writes', () => {
 });
 
 // ============================================================================
+// P2 — edit, delete-for-everyone, search
+// ============================================================================
+describe('P2 edit message', () => {
+    const editUrl = (c, m) => `${base}/${c}/messages/${m}`;
+    const customerMessage = (conv, user, body = 'original') => Message.create({
+        conversation: conv._id, senderRole: 'customer', senderUser: user._id, type: 'text', body, status: 'sent',
+    });
+
+    it('a customer edits their own message: body changes and editedAt is stamped', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await customerMessage(conv, user, 'helo');
+        const res = await request(app).patch(editUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ body: 'hello there' });
+        expect(res.status).toBe(200);
+        expect(res.body.message.body).toBe('hello there');
+        expect(res.body.message.editedAt).not.toBeNull();
+    });
+
+    it('a customer cannot edit a support message (403)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await supportMessage(conv, 'support says hi');
+        const res = await request(app).patch(editUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ body: 'hax' });
+        expect(res.status).toBe(403);
+    });
+
+    it('409 once the edit window has passed', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await customerMessage(conv, user, 'old');
+        // bypass mongoose's immutable createdAt via the raw driver to age the message 1h
+        await Message.collection.updateOne({ _id: m._id }, { $set: { createdAt: new Date(Date.now() - 60 * 60 * 1000) } });
+        const res = await request(app).patch(editUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ body: 'too late' });
+        expect(res.status).toBe(409);
+    });
+
+    it('400 for an empty edit on a text message', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await customerMessage(conv, user, 'x');
+        const res = await request(app).patch(editUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ body: '   ' });
+        expect(res.status).toBe(400);
+    });
+
+    it('admin can edit a support message', async () => {
+        const admin = await createAdmin();
+        const conv = await makeConversation(await createUser());
+        const m = await supportMessage(conv, 'draft');
+        const res = await request(app).patch(`${adminBase}/${conv._id}/messages/${m._id}`).set('Cookie', cookieFor(admin)).send({ body: 'final' });
+        expect(res.status).toBe(200);
+        expect(res.body.message.body).toBe('final');
+    });
+});
+
+describe('P2 delete-for-everyone (tombstone)', () => {
+    const delUrl = (c, m) => `${base}/${c}/messages/${m}`;
+
+    it('retracts a customer message: serialize is masked but the row + content are retained', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const send = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user)).send({ body: 'secret text' });
+        const id = send.body.message.id;
+
+        const del = await request(app).delete(delUrl(conv._id, id)).set('Cookie', cookieFor(user));
+        expect(del.status).toBe(200);
+        expect(del.body.message.deletedForEveryone).toBe(true);
+        expect(del.body.message.body).toBe('');         // masked in serialize
+
+        const raw = await Message.findById(id);
+        expect(raw.deletedForEveryone).toBe(true);
+        expect(raw.body).toBe('secret text');           // RETAINED in the DB for audit
+
+        // the conversation's denormalized last-message preview is tombstoned
+        const conv2 = await request(app).get(`${base}/${conv._id}`).set('Cookie', cookieFor(user));
+        expect(conv2.body.conversation.lastMessage.deleted).toBe(true);
+        expect(conv2.body.conversation.lastMessage.body).toBe('');
+    });
+
+    it('a customer cannot delete a support message, but an admin can moderate any', async () => {
+        const user = await createUser();
+        const admin = await createAdmin();
+        const conv = await makeConversation(user);
+        const m = await supportMessage(conv, 'support msg');
+
+        const denied = await request(app).delete(delUrl(conv._id, m._id)).set('Cookie', cookieFor(user));
+        expect(denied.status).toBe(403);
+
+        const moderated = await request(app).delete(`${adminBase}/${conv._id}/messages/${m._id}`).set('Cookie', cookieFor(admin));
+        expect(moderated.status).toBe(200);
+        expect(moderated.body.message.deletedForEveryone).toBe(true);
+    });
+
+    it('is idempotent (second delete still 200)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await Message.create({ conversation: conv._id, senderRole: 'customer', senderUser: user._id, type: 'text', body: 'x', status: 'sent' });
+        await request(app).delete(delUrl(conv._id, m._id)).set('Cookie', cookieFor(user));
+        const again = await request(app).delete(delUrl(conv._id, m._id)).set('Cookie', cookieFor(user));
+        expect(again.status).toBe(200);
+    });
+
+    it('cannot edit a deleted message (409)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await Message.create({ conversation: conv._id, senderRole: 'customer', senderUser: user._id, type: 'text', body: 'x', status: 'sent' });
+        await request(app).delete(delUrl(conv._id, m._id)).set('Cookie', cookieFor(user));
+        const edit = await request(app).patch(delUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ body: 'resurrect' });
+        expect(edit.status).toBe(409);
+    });
+});
+
+describe('P2-A message search', () => {
+    const searchUrl = (c, q) => `${base}/${c}/messages/search?q=${encodeURIComponent(q)}`;
+
+    it('finds messages by body text, excluding retracted ones', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        await Message.create({ conversation: conv._id, senderRole: 'customer', senderUser: user._id, type: 'text', body: 'where is my refund', status: 'sent' });
+        await Message.create({ conversation: conv._id, senderRole: 'support', senderUser: null, type: 'text', body: 'your refund is processed', status: 'sent' });
+        const deleted = await Message.create({ conversation: conv._id, senderRole: 'support', senderUser: null, type: 'text', body: 'refund secret', status: 'sent', deletedForEveryone: true, deletedAt: new Date() });
+
+        const res = await request(app).get(searchUrl(conv._id, 'refund')).set('Cookie', cookieFor(user));
+        expect(res.status).toBe(200);
+        const ids = res.body.messages.map((m) => m.id);
+        expect(res.body.count).toBe(2);                      // both live "refund" messages
+        expect(ids).not.toContain(deleted._id.toString());   // retracted excluded
+    });
+
+    it('400 when q is missing and 404 (no-leak) for a foreign conversation', async () => {
+        const owner = await createUser();
+        const other = await createUser();
+        const conv = await makeConversation(owner);
+        await Message.create({ conversation: conv._id, senderRole: 'customer', senderUser: owner._id, type: 'text', body: 'hello', status: 'sent' });
+
+        const noQ = await request(app).get(`${base}/${conv._id}/messages/search`).set('Cookie', cookieFor(owner));
+        const foreign = await request(app).get(searchUrl(conv._id, 'hello')).set('Cookie', cookieFor(other));
+        expect(noQ.status).toBe(400);
+        expect(foreign.status).toBe(404);
+    });
+});
+
+// ============================================================================
 // P2 — message reactions (toggle, one per party)
 // ============================================================================
 describe('P2 message reactions', () => {

@@ -598,6 +598,31 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
   and DO NOT bump the conversation list / unread (a reaction is not new activity). This frame is the
   reusable channel for edit / delete-for-everyone (P2-B remainder).
 
+## §P2-B(rest) — Edit + delete-for-everyone (audit guardrails)
+| # | Method | Path | Body | Success | Codes |
+|---|--------|------|------|---------|-------|
+| edit | PATCH | `/{,admin/}chat/conversations/:id/messages/:messageId` | `{ body }` | 200 `{message}` | 400 (too long/empty-no-attachment/system) · 403 (not yours) · 404 (no-leak) · 409 (deleted / window passed) · 429 |
+| delete | DELETE | `/{,admin/}chat/conversations/:id/messages/:messageId` | — | 200 `{message}` (masked) | 400 (system) · 403 (customer, not own) · 404 |
+
+- **Edit**: sender-only (customer→own; admin→support side). **Audit window** — editable only within
+  `CHAT_EDIT_WINDOW_MIN` (default 15) of send, else 409 (the schema keeps only the `editedAt` marker,
+  not an unbounded edit history, so we bound *when*). Atomic `$set` of `body`+`editedAt`. `serialize()`
+  exposes `editedAt`.
+- **Delete-for-everyone (retract)**: customer→own; admin→**any** (moderation). **TOMBSTONE** — the row
+  and original content are RETAINED in the DB for compliance/audit (never purged); `serialize()` masks
+  `body`/`attachments`/`reactions` and sets `deletedForEveryone:true`. Idempotent. If it was the
+  conversation's last message, the denormalized `lastMessage.deleted` flag tombstones the list preview.
+- Both broadcast the reusable **`message_update`** SSE frame (in-place, no list bump).
+
+## §P2-A — Message search (within a conversation)
+| # | Method | Path | Query | Success | Codes |
+|---|--------|------|-------|---------|-------|
+| search | GET | `/{,admin/}chat/conversations/:id/messages/search` | `q` (required), `limit?` (≤50) | 200 `{count, messages}` | 400 (no q) · 404 (no-leak) · 401 |
+
+- Backed by a new `Message` text index on `body` (one text index/collection — the Message-body
+  counterpart to the Conversation subject/last-message index). Owner-scoped (customer) or any (admin).
+  Excludes the viewer's deleted-for-me and any retracted (`deletedForEveryone`) messages. Newest-first.
+
 ## §P1-B — Offline notifications (no new route)
 - Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
   email the customer IFF OFFLINE (`presenceTracker.isOnline` false) AND not muted (P1-D) AND a

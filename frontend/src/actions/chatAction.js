@@ -450,6 +450,51 @@ export const toggleReaction = (conversationId, messageId, emoji, scope = 'custom
     }
 };
 
+// --- P2 edit / delete-for-everyone ------------------------------------------
+// Both reconcile on the server's returned message via CHAT_LIVE_MESSAGE_UPDATE (in-place,
+// no list bump); the peer receives the same `message_update` SSE frame.
+export const editMessage = (conversationId, messageId, body, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.patch(
+            `${base(scope)}/conversations/${conversationId}/messages/${messageId}`,
+            { body },
+        );
+        dispatch({ type: CHAT_LIVE_MESSAGE_UPDATE, payload: { message: data.message } });
+        return data.message;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });
+        throw error;
+    }
+};
+
+// Delete-for-everyone (retract). The server tombstones (content retained for audit); the
+// returned message is masked. Merged in place so the bubble re-renders as a tombstone.
+export const deleteMessageForEveryone = (conversationId, messageId, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.delete(`${base(scope)}/conversations/${conversationId}/messages/${messageId}`);
+        dispatch({ type: CHAT_LIVE_MESSAGE_UPDATE, payload: { message: data.message } });
+        return data.message;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });
+        throw error;
+    }
+};
+
+// --- P2-A message search (within a conversation) ----------------------------
+// Returns the matching messages; the caller holds them in local UI state (search results
+// are ephemeral, not part of the authoritative thread bucket), so this dispatches nothing.
+export const searchMessages = (conversationId, q, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.get(
+            `${base(scope)}/conversations/${conversationId}/messages/search?q=${encodeURIComponent(q)}`,
+        );
+        return data.messages || [];
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });
+        throw error;
+    }
+};
+
 export const clearChatErrors = () => (dispatch) => dispatch({ type: CLEAR_CHAT_ERRORS });
 
 /* ----------------------------------------------------------------------------

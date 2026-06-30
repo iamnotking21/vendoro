@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import ReplyIcon from '@mui/icons-material/Reply';
 import AddReactionOutlinedIcon from '@mui/icons-material/AddReactionOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import DoNotDisturbAltIcon from '@mui/icons-material/DoNotDisturbAlt';
 import DeliveryTicks from './DeliveryTicks';
 import MessageAttachments from './MessageAttachments';
 import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateReactions } from './chatUtils';
@@ -14,9 +17,17 @@ import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateR
 // (image thumbnails / file download chips). An attachment-only message has an
 // empty body, so the colored text bubble is omitted entirely — no empty bubble —
 // while the meta row (sender · time · ticks) is preserved.
-const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRetry, onDiscard, onReply, onReact }) => {
-    const { body, type, status, pending, failed, createdAt, attachments, replyPreview, reactions } = message;
+const MessageBubble = ({
+    message, mine, peerLabel = 'Support', viewerRole,
+    onRetry, onDiscard, onReply, onReact, onEdit, onDelete, canModerate = false,
+}) => {
+    const {
+        body, type, status, pending, failed, createdAt,
+        attachments, replyPreview, reactions, editedAt, deletedForEveryone,
+    } = message;
     const [reactOpen, setReactOpen] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(body || '');
 
     // System notes (type:'system') render centered + muted, never as a party bubble.
     if (type === 'system') {
@@ -29,6 +40,24 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
         );
     }
 
+    // P2 delete-for-everyone TOMBSTONE — a muted, italic placeholder with the meta row only.
+    // No content, attachments, reactions or actions (the server masks the payload too).
+    if (deletedForEveryone) {
+        return (
+            <div className={`flex flex-col max-w-[82%] gap-1 ${mine ? 'self-end items-end' : 'self-start items-start'}`}>
+                <div className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm italic text-ink-muted bg-surface-muted border border-surface-border">
+                    <DoNotDisturbAltIcon sx={{ fontSize: 15 }} aria-hidden="true" />
+                    <span>This message was deleted</span>
+                </div>
+                <span className="flex items-center gap-1 text-[10px] text-ink-muted px-1">
+                    <span>{mine ? 'You' : peerLabel}</span>
+                    {createdAt && <span aria-hidden="true">·</span>}
+                    {createdAt && <span>{fmtClock(createdAt)}</span>}
+                </span>
+            </div>
+        );
+    }
+
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     const hasBody = !!body;
     const hasReply = !!(replyPreview && replyPreview.senderRole);
@@ -36,11 +65,25 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
     // row or a failed send — neither has a server id to act on).
     const canReply = !!onReply && !pending && !failed;
     const canReact = !!onReact && !pending && !failed;
+    // Edit: own text-bearing message only. Delete-for-everyone: own message, or any when the
+    // viewer can moderate (admin). The server is the final authority on both.
+    const canEdit = !!onEdit && mine && hasBody && !pending && !failed;
+    const canDelete = !!onDelete && (mine || canModerate) && !pending && !failed;
     const reactionChips = aggregateReactions(reactions, viewerRole);
 
     const react = (emoji) => {
         setReactOpen(false);
         onReact?.(message, emoji);
+    };
+    const startEdit = () => { setDraft(body || ''); setEditing(true); };
+    const saveEdit = () => {
+        const next = draft.trim();
+        if (next && next !== body) onEdit?.(message, next);
+        setEditing(false);
+    };
+    const onEditKeyDown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); setEditing(false); }
     };
 
     return (
@@ -67,7 +110,24 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
                 <MessageAttachments attachments={attachments} mine={mine} dimmed={pending} />
             )}
 
-            {hasBody && (
+            {editing ? (
+                <div className="flex flex-col gap-1 w-full max-w-sm">
+                    <textarea
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={onEditKeyDown}
+                        // eslint-disable-next-line jsx-a11y/no-autofocus
+                        autoFocus
+                        rows={2}
+                        aria-label="Edit message"
+                        className="w-full rounded-xl border border-surface-border bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 resize-none"
+                    />
+                    <div className="flex items-center gap-2 text-[11px] self-end">
+                        <button type="button" onClick={() => setEditing(false)} className="text-ink-muted hover:underline">Cancel</button>
+                        <button type="button" onClick={saveEdit} className="text-brand-600 font-semibold hover:underline">Save</button>
+                    </div>
+                </div>
+            ) : hasBody && (
                 <div
                     className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
                         mine
@@ -83,6 +143,7 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
                 <span>{mine ? 'You' : peerLabel}</span>
                 {createdAt && <span aria-hidden="true">·</span>}
                 {createdAt && <span>{fmtClock(createdAt)}</span>}
+                {editedAt && <span className="italic">· edited</span>}
                 {mine && !failed && (
                     <span className="inline-flex items-center ml-0.5">
                         {/* ticks render on the muted meta row, not on the brand fill */}
@@ -136,6 +197,26 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
                             </span>
                         )}
                     </span>
+                )}
+                {canEdit && !editing && (
+                    <button
+                        type="button"
+                        onClick={startEdit}
+                        aria-label="Edit message"
+                        className="inline-flex items-center text-ink-muted hover:text-brand-600 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 rounded"
+                    >
+                        <EditOutlinedIcon sx={{ fontSize: 13 }} aria-hidden="true" />
+                    </button>
+                )}
+                {canDelete && !editing && (
+                    <button
+                        type="button"
+                        onClick={() => onDelete(message)}
+                        aria-label="Delete message for everyone"
+                        className="inline-flex items-center text-ink-muted hover:text-red-600 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400 rounded"
+                    >
+                        <DeleteOutlineIcon sx={{ fontSize: 13 }} aria-hidden="true" />
+                    </button>
                 )}
             </span>
 

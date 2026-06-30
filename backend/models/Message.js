@@ -182,6 +182,13 @@ messageSchema.index({ conversation: 1, _id: -1 });
 // updateMany({ conversation, senderRole: <other>, status: { $ne: 'read' } }, ...).
 messageSchema.index({ conversation: 1, senderRole: 1, status: 1 });
 
+// Q7 (P2-A) — full-text search within a conversation's messages. One text index per
+// collection (the Conversation text index covers subjects/last-message; this is the
+// Message-body counterpart). Always combined with an equality `conversation` filter, so it
+// scans only the thread's matches. `deletedForEveryone`/`deletedFor` are applied as
+// post-filters on top of the $text match.
+messageSchema.index({ body: 'text' });
+
 // NOTE (P1-A): NO index on attachments[] is needed. The attachment download endpoint
 // GET /api/v1/chat/attachments/:id resolves the standalone ChatAttachment by its _id
 // (findById — default _id index) and authorizes via ChatAttachment.conversation; it
@@ -194,6 +201,33 @@ messageSchema.index({ conversation: 1, senderRole: 1, status: 1 });
 // between the REST contract and the realtime contract). `deletedFor` is internal and
 // intentionally NOT exposed (it is applied as a query filter server-side).
 messageSchema.methods.serialize = function () {
+    // P2 delete-for-everyone TOMBSTONE: the original body/attachments/reactions are RETAINED
+    // in the document for compliance/audit (never purged), but masked out of every public
+    // serialization. Clients render a "this message was deleted" placeholder off
+    // `deletedForEveryone`. Identity + timestamps stay so the thread keeps its shape.
+    if (this.deletedForEveryone) {
+        return {
+            id: this._id.toString(),
+            conversation: this.conversation.toString(),
+            senderRole: this.senderRole,
+            senderUser: this.senderUser ? this.senderUser.toString() : null,
+            type: this.type,
+            body: '',
+            status: this.status,
+            deliveredAt: this.deliveredAt,
+            readAt: this.readAt,
+            receipts: [],
+            replyTo: this.replyTo ? this.replyTo.toString() : null,
+            replyPreview: null,
+            attachments: [],
+            reactions: [],
+            editedAt: null,
+            deletedForEveryone: true,
+            deletedAt: this.deletedAt,
+            createdAt: this.createdAt,
+            updatedAt: this.updatedAt,
+        };
+    }
     return {
         id: this._id.toString(),
         conversation: this.conversation.toString(),

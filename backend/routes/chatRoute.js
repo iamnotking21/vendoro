@@ -21,6 +21,9 @@ const {
     typing,
     reportConversation,
     reactToMessage,
+    editMessage,
+    deleteMessage,
+    searchMessages,
     setConversationState,
     deleteConversation,
     uploadAttachment,
@@ -35,6 +38,9 @@ const {
     adminUpdateConversation,
     adminReportConversation,
     adminReactToMessage,
+    adminEditMessage,
+    adminDeleteMessage,
+    adminSearchMessages,
     adminUploadAttachment,
 } = require('../controllers/chatController');
 
@@ -89,6 +95,15 @@ router.route('/chat/conversations/:id/typing')
 router.route('/chat/conversations/:id/report')
     .post(isAuthenticatedUser, chatReportLimiter, reportConversation); // §3.8 report -> ChatReport (429 backstop)
 
+// P2-A search — literal '/messages/search' MUST precede the '/messages/:messageId' param
+// route so 'search' is never captured as a messageId (Express matches in declaration order).
+router.route('/chat/conversations/:id/messages/search')
+    .get(isAuthenticatedUser, searchMessages);                        // P2-A search within a thread
+
+router.route('/chat/conversations/:id/messages/:messageId')
+    .patch(isAuthenticatedUser, chatSendLimiter, editMessage)          // P2 edit (429 backstop)
+    .delete(isAuthenticatedUser, deleteMessage);                      // P2 delete-for-everyone
+
 router.route('/chat/conversations/:id/messages/:messageId/reactions')
     .post(isAuthenticatedUser, chatSendLimiter, reactToMessage);       // P2 toggle reaction (429 backstop)
 
@@ -120,6 +135,13 @@ router.route('/admin/chat/conversations/:id/typing')
 
 router.route('/admin/chat/conversations/:id/report')
     .post(isAuthenticatedUser, authorizeRoles('admin'), chatReportLimiter, adminReportConversation); // §4.8 report (429 backstop)
+
+router.route('/admin/chat/conversations/:id/messages/search')
+    .get(isAuthenticatedUser, authorizeRoles('admin'), adminSearchMessages); // P2-A search any thread
+
+router.route('/admin/chat/conversations/:id/messages/:messageId')
+    .patch(isAuthenticatedUser, authorizeRoles('admin'), chatSendLimiter, adminEditMessage)   // P2 edit support msg
+    .delete(isAuthenticatedUser, authorizeRoles('admin'), adminDeleteMessage);                // P2 moderate (delete any)
 
 router.route('/admin/chat/conversations/:id/messages/:messageId/reactions')
     .post(isAuthenticatedUser, authorizeRoles('admin'), chatSendLimiter, adminReactToMessage); // P2 toggle reaction

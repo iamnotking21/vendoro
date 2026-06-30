@@ -33,11 +33,14 @@ export const presenceLabel = (presence) => {
 
 // One-line preview of the most recent message for a conversation row.
 export const previewText = (conv) => {
-    const body = conv?.lastMessage?.body;
+    const lm = conv?.lastMessage;
+    // P2: a retracted (delete-for-everyone) last message shows a tombstone, never content.
+    if (lm?.deleted) return '🚫 This message was deleted';
+    const body = lm?.body;
     if (body) return body;
     // Attachment-only messages carry an empty lastMessage.body but a non-text
     // lastMessage.type (api §P1-A.3 #7) — surface a paperclip affordance instead.
-    const type = conv?.lastMessage?.type;
+    const type = lm?.type;
     if (type === 'image') return '📷 Photo';
     if (type === 'file') return '📎 Attachment';
     return 'No messages yet';

@@ -26,6 +26,9 @@ const MessageThread = ({
     onDiscard,
     onReply,
     onReact,
+    onEdit,
+    onDelete,
+    canModerate = false,
     header = null,
     footer = null,
 }) => {
@@ -152,6 +155,9 @@ const MessageThread = ({
                             onDiscard={() => onDiscard?.(m)}
                             onReply={onReply ? () => onReply(m) : undefined}
                             onReact={onReact}
+                            onEdit={onEdit}
+                            onDelete={onDelete}
+                            canModerate={canModerate}
                         />
                     ))
                 )}

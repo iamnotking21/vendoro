@@ -13,6 +13,7 @@ import useChatDesktopNotifications from '../../hooks/useChatDesktopNotifications
 import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
+import ThreadSearch from './ThreadSearch';
 import PresenceIndicator from './PresenceIndicator';
 import { conversationTitle, buildReplyPreview } from './chatUtils';
 import {
@@ -27,6 +28,9 @@ import {
     retryMessage,
     discardMessage,
     toggleReaction,
+    editMessage,
+    deleteMessageForEveryone,
+    searchMessages,
     markRead,
     sendTyping,
     setActiveConversation,
@@ -229,6 +233,11 @@ const CustomerChat = () => {
                 <h2 className="font-medium text-ink truncate">{peerTitle}</h2>
                 <PresenceIndicator userId={null} size="sm" showLabel />
             </div>
+            <ThreadSearch
+                onSearch={(q) => dispatch(searchMessages(activeId, q, SCOPE))}
+                peerLabel="Support"
+                viewerRole={VIEWER_ROLE}
+            />
             {closed && (
                 // Contrast (WCAG 1.4.3): text-ink-soft (~8.9:1 on bg-surface-muted)
                 // replaces text-ink-muted (4.43:1, fails AA). a11y handoff.
@@ -316,6 +325,13 @@ const CustomerChat = () => {
                                     onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
                                     onReply={(m) => setReplyingTo(m)}
                                     onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
+                                    onEdit={(m, body) => dispatch(editMessage(activeId, m.id, body, SCOPE)).catch(() => {})}
+                                    onDelete={(m) => {
+                                        // eslint-disable-next-line no-alert
+                                        if (window.confirm('Delete this message for everyone?')) {
+                                            dispatch(deleteMessageForEveryone(activeId, m.id, SCOPE)).catch(() => {});
+                                        }
+                                    }}
                                     header={threadHeader}
                                     footer={threadFooter}
                                 />

@@ -72,6 +72,9 @@ const lastMessageSchema = new mongoose.Schema({
     senderRole: { type: String, enum: ['customer', 'support', null], default: null },
     senderUser: { type: mongoose.Schema.ObjectId, ref: 'User', default: null },
     at: { type: Date, default: null },
+    // P2 — set when the denormalized last message is retracted (delete-for-everyone) so the
+    // conversation-list preview shows a "deleted" placeholder instead of stale content.
+    deleted: { type: Boolean, default: false },
 }, { _id: false });
 
 const conversationSchema = new mongoose.Schema({
@@ -211,11 +214,12 @@ conversationSchema.methods.serialize = function (viewerUserId) {
     const lm = this.lastMessage && this.lastMessage.messageId
         ? {
             id: this.lastMessage.messageId.toString(),
-            body: this.lastMessage.body,
+            body: this.lastMessage.deleted ? '' : this.lastMessage.body,
             type: this.lastMessage.type,
             senderRole: this.lastMessage.senderRole,
             senderUser: this.lastMessage.senderUser ? this.lastMessage.senderUser.toString() : null,
             at: this.lastMessage.at,
+            deleted: !!this.lastMessage.deleted,
         }
         : null;
 

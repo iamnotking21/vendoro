@@ -23,6 +23,7 @@ import useChatDesktopNotifications from '../../hooks/useChatDesktopNotifications
 import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
+import ThreadSearch from './ThreadSearch';
 import PresenceIndicator from './PresenceIndicator';
 import { conversationTitle, REPORT_REASONS, buildReplyPreview } from './chatUtils';
 import {
@@ -36,6 +37,9 @@ import {
     retryMessage,
     discardMessage,
     toggleReaction,
+    editMessage,
+    deleteMessageForEveryone,
+    searchMessages,
     markRead,
     sendTyping,
     updateConversation,
@@ -233,6 +237,11 @@ const AdminChatInbox = () => {
                 <PresenceIndicator userId={customerId} size="sm" showLabel />
             </div>
             <div className="flex items-center gap-2 shrink-0">
+                <ThreadSearch
+                    onSearch={(q) => dispatch(searchMessages(activeId, q, SCOPE))}
+                    peerLabel="Customer"
+                    viewerRole={VIEWER_ROLE}
+                />
                 {/*
                   A11y (WCAG 4.1.2 Name/Role/Value): the visible labels are hidden
                   below `sm`, leaving an icon-only button. The MUI icon is aria-hidden
@@ -343,6 +352,14 @@ const AdminChatInbox = () => {
                             onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
                             onReply={(m) => setReplyingTo(m)}
                             onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
+                            onEdit={(m, body) => dispatch(editMessage(activeId, m.id, body, SCOPE)).catch(() => {})}
+                            onDelete={(m) => {
+                                // eslint-disable-next-line no-alert
+                                if (window.confirm('Delete this message for everyone?')) {
+                                    dispatch(deleteMessageForEveryone(activeId, m.id, SCOPE)).catch(() => {});
+                                }
+                            }}
+                            canModerate
                             header={threadHeader}
                             footer={threadFooter}
                         />

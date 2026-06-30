@@ -42,6 +42,12 @@ const MAX_DETAILS_LEN = 2000;     // ChatReport.details cap (api §3.8)
 const MAX_SUBJECT_LEN = 150;      // Conversation.subject cap
 const MAX_ATTACHMENTS = 10;       // per-message attachment cap (api §P1-A.3; schema §3B backstop)
 const REPLY_PREVIEW_LEN = 160;    // P1-C quote-reply denormalized body-snippet cap
+// P2 edit window: a sent message is editable only for a short period (audit guardrail —
+// editing support transcripts long after the fact can hide evidence; schema keeps only the
+// `editedAt` marker, NOT an unbounded edit history, so we bound WHEN instead).
+const EDIT_WINDOW_MS = (parseInt(process.env.CHAT_EDIT_WINDOW_MIN, 10) || 15) * 60 * 1000;
+const MSG_SEARCH_DEFAULT_LIMIT = 20;
+const MSG_SEARCH_MAX_LIMIT = 50;
 
 const CONV_STATUSES = ['open', 'closed'];
 const REPORT_REASONS = ['spam', 'abuse', 'harassment', 'other'];
@@ -342,6 +348,131 @@ async function reactionEndpoint(req, res, next, { role, scopeAdmin }) {
     }
     const fresh = await applyReaction(conversation, message, role, scopeAdmin ? null : req.user._id, emoji);
     res.status(200).json({ success: true, message: fresh.serialize() });
+}
+
+// Load the (conversation, message) pair for a per-message P2 op (edit/delete/react),
+// applying the no-leak 404 discipline: bad ids, a foreign/missing conversation, or a
+// message not in it ALL surface 404. `scopeAdmin` switches the conversation lookup.
+async function loadConversationMessage(req, scopeAdmin) {
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.messageId)) {
+        return { error: new ErrorHandler('Message not found', 404) };
+    }
+    const conversation = scopeAdmin
+        ? await Conversation.findById(req.params.id)
+        : await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) return { error: new ErrorHandler('Message not found', 404) };
+    const message = await Message.findOne({ _id: req.params.messageId, conversation: conversation._id });
+    if (!message) return { error: new ErrorHandler('Message not found', 404) };
+    return { conversation, message };
+}
+
+// Keep the conversation's denormalized lastMessage in sync when ITS last message is edited
+// or retracted (so the list preview never shows stale/deleted content). No-op otherwise.
+async function syncLastMessageSnapshot(conversation, message, patch) {
+    const lm = conversation.lastMessage;
+    if (!lm || !lm.messageId || lm.messageId.toString() !== message._id.toString()) return;
+    await Conversation.updateOne({ _id: conversation._id }, { $set: patch });
+}
+
+// True iff the caller may edit/retract this message. Customer: only their OWN message.
+// Admin (shared support): own-side ('support') for edit; ANY message for delete (moderation).
+const ownsMessage = (req, message, scopeAdmin) =>
+    (scopeAdmin
+        ? message.senderRole === 'support'
+        : message.senderRole === 'customer'
+            && message.senderUser && message.senderUser.toString() === req.user._id.toString());
+
+// P2 — EDIT a message (sender-only, within the audit window). Atomic $set of body+editedAt
+// (not a whole-doc save) so a concurrent reaction is not clobbered. Precedence:
+// 400 (body too long / empty-without-attachments / system) -> 404 (no-leak) -> 403 (not
+// yours) -> 409 (deleted / window passed). Publishes a message_update.
+async function editEndpoint(req, res, next, { scopeAdmin }) {
+    const body = str(req.body.body);
+    if (body.length > MAX_BODY_LEN) {
+        return next(new ErrorHandler(`Message cannot exceed ${MAX_BODY_LEN} characters`, 400));
+    }
+    const { error, conversation, message } = await loadConversationMessage(req, scopeAdmin);
+    if (error) return next(error);
+
+    if (message.type === 'system') {
+        return next(new ErrorHandler('This message cannot be edited', 400));
+    }
+    if (!ownsMessage(req, message, scopeAdmin)) {
+        return next(new ErrorHandler('You can only edit your own messages', 403));
+    }
+    if (message.deletedForEveryone) {
+        return next(new ErrorHandler('This message has been deleted', 409));
+    }
+    // An empty body is allowed ONLY when the message still carries attachments (caption edit).
+    if (!body && (!message.attachments || message.attachments.length === 0)) {
+        return next(new ErrorHandler('Message cannot be empty', 400));
+    }
+    if (Date.now() - new Date(message.createdAt).getTime() > EDIT_WINDOW_MS) {
+        return next(new ErrorHandler('The edit window for this message has passed', 409));
+    }
+
+    await Message.updateOne({ _id: message._id }, { $set: { body, editedAt: new Date() } });
+    await syncLastMessageSnapshot(conversation, message, { 'lastMessage.body': body });
+    const fresh = await Message.findById(message._id);
+    publishMessageUpdate(conversation, fresh);
+    res.status(200).json({ success: true, message: fresh.serialize() });
+}
+
+// P2 — DELETE-FOR-EVERYONE (retract). TOMBSTONE: the row + original content are RETAINED for
+// audit (never purged); serialize() masks them. Customer may retract only their OWN message;
+// admin may moderate ANY message. Idempotent (a second delete is a no-op 200). Publishes a
+// message_update; if it was the conversation's last message, the list preview is tombstoned.
+async function deleteMessageEndpoint(req, res, next, { scopeAdmin }) {
+    const { error, conversation, message } = await loadConversationMessage(req, scopeAdmin);
+    if (error) return next(error);
+
+    if (message.type === 'system') {
+        return next(new ErrorHandler('This message cannot be deleted', 400));
+    }
+    if (!scopeAdmin && !ownsMessage(req, message, false)) {
+        return next(new ErrorHandler('You can only delete your own messages', 403));
+    }
+
+    if (!message.deletedForEveryone) {
+        await Message.updateOne(
+            { _id: message._id },
+            { $set: { deletedForEveryone: true, deletedAt: new Date() } },
+        );
+        await syncLastMessageSnapshot(conversation, message, { 'lastMessage.deleted': true });
+    }
+    const fresh = await Message.findById(message._id);
+    publishMessageUpdate(conversation, fresh);
+    res.status(200).json({ success: true, message: fresh.serialize() });
+}
+
+// P2-A — full-text SEARCH within a conversation's messages. Owner-scoped (customer) or any
+// (admin). Excludes the viewer's deleted-for-me and any retracted (deleted-for-everyone)
+// messages. Newest-first, capped. `q` required (400). 404 no-leak on a foreign conversation.
+async function searchEndpoint(req, res, next, { scopeAdmin }) {
+    const q = str(req.query.q);
+    if (!q) return next(new ErrorHandler('Search query (q) is required', 400));
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = scopeAdmin
+        ? await Conversation.findById(req.params.id)
+        : await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    let limit = Number(req.query.limit) || MSG_SEARCH_DEFAULT_LIMIT;
+    if (!Number.isFinite(limit) || limit < 1) limit = MSG_SEARCH_DEFAULT_LIMIT;
+    if (limit > MSG_SEARCH_MAX_LIMIT) limit = MSG_SEARCH_MAX_LIMIT;
+
+    const rows = await Message.find({
+        conversation: conversation._id,
+        $text: { $search: q },
+        deletedFor: { $ne: req.user._id },
+        deletedForEveryone: { $ne: true },
+    }).sort({ _id: -1 }).limit(limit);
+
+    res.status(200).json({ success: true, count: rows.length, messages: rows.map((m) => m.serialize()) });
 }
 
 // Validate the report body shared by §3.8 / §4.8. Returns { reason, details } or throws.
@@ -716,6 +847,13 @@ exports.reportConversation = asyncErrorHandler(async (req, res, next) => {
 exports.reactToMessage = asyncErrorHandler((req, res, next) =>
     reactionEndpoint(req, res, next, { role: 'customer', scopeAdmin: false }));
 
+// PATCH /api/v1/chat/conversations/:id/messages/:messageId — edit my message. P2
+exports.editMessage = asyncErrorHandler((req, res, next) => editEndpoint(req, res, next, { scopeAdmin: false }));
+// DELETE /api/v1/chat/conversations/:id/messages/:messageId — delete-for-everyone. P2
+exports.deleteMessage = asyncErrorHandler((req, res, next) => deleteMessageEndpoint(req, res, next, { scopeAdmin: false }));
+// GET /api/v1/chat/conversations/:id/messages/search?q= — search messages. P2-A
+exports.searchMessages = asyncErrorHandler((req, res, next) => searchEndpoint(req, res, next, { scopeAdmin: false }));
+
 // PATCH /api/v1/chat/conversations/:id/state — per-user pin / archive / mute (P1-D).
 // Owner-scoped (404 no-leak). Each flag is applied atomically to the viewer's slot:
 // pinnedFor/archivedFor are per-user id arrays ($addToSet/$pull); mute is the customer
@@ -1002,6 +1140,13 @@ exports.adminSendMessage = asyncErrorHandler(async (req, res, next) => {
 // POST /api/v1/admin/chat/conversations/:id/messages/:messageId/reactions — toggle. P2
 exports.adminReactToMessage = asyncErrorHandler((req, res, next) =>
     reactionEndpoint(req, res, next, { role: 'support', scopeAdmin: true }));
+
+// PATCH /api/v1/admin/chat/conversations/:id/messages/:messageId — edit a support message. P2
+exports.adminEditMessage = asyncErrorHandler((req, res, next) => editEndpoint(req, res, next, { scopeAdmin: true }));
+// DELETE /api/v1/admin/chat/conversations/:id/messages/:messageId — moderate (delete any). P2
+exports.adminDeleteMessage = asyncErrorHandler((req, res, next) => deleteMessageEndpoint(req, res, next, { scopeAdmin: true }));
+// GET /api/v1/admin/chat/conversations/:id/messages/search?q= — search any thread. P2-A
+exports.adminSearchMessages = asyncErrorHandler((req, res, next) => searchEndpoint(req, res, next, { scopeAdmin: true }));
 
 // POST /api/v1/admin/chat/attachments — support (admin) uploads one attachment. §P1-A.1
 exports.adminUploadAttachment = asyncErrorHandler(async (req, res, next) => {

@@ -347,3 +347,13 @@ All M1–M5 read shapes are covered by the **existing** Conversation/Message ind
   on the matched party element (no whole-doc save), so the two parties never clobber each other.
   A new `message_update` realtime frame carries the re-serialized message (in-place, no list bump) —
   the reusable channel for the rest of P2-B (edit / delete-for-everyone, with audit retention).
+- **P2-B edit:** `Message.editedAt` (reserved) is now WRITTEN (atomic `$set` of `body`+`editedAt`).
+  Audit guardrail = a bounded EDIT WINDOW (`CHAT_EDIT_WINDOW_MIN`, default 15 min) rather than an
+  unbounded edit-history array (consistent with the schema's "only the marker timestamp" design).
+- **P2-B delete-for-everyone:** `Message.deletedForEveryone`+`deletedAt` (reserved) now WRITTEN as a
+  TOMBSTONE — the row + original `body`/`attachments`/`reactions` are RETAINED for compliance/audit
+  (never purged); `serialize()` masks them. New `lastMessage.deleted` flag on the Conversation
+  snapshot tombstones the list preview when the retracted message was the last one.
+- **P2-A search:** new `Message` text index `{ body: 'text' }` (the one text index per collection,
+  complementing the Conversation subject/last-message text index). In-conversation `$text` search,
+  excluding deleted-for-me and retracted messages.
