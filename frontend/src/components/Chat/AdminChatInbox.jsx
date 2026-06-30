@@ -43,6 +43,7 @@ import {
     forwardMessage,
     searchMessages,
     fetchLinkPreview,
+    setConversationState,
     markRead,
     sendTyping,
     updateConversation,
@@ -212,6 +213,18 @@ const AdminChatInbox = () => {
         } catch (_) { /* surfaced via error effect */ }
     };
 
+    // P2 admin inbox management — pin/archive only (per-admin-user). No mute/delete on a
+    // shared, team-visible thread. Maps the list's action token to the admin /state thunk.
+    const handleConversationAction = (id, action) => {
+        const patch = {
+            pin: { pinned: true },
+            unpin: { pinned: false },
+            archive: { archived: true },
+            unarchive: { archived: false },
+        }[action];
+        if (patch) dispatch(setConversationState(id, patch, SCOPE)).catch(() => {});
+    };
+
     const submitReport = async () => {
         try {
             const payload = { reason: reportReason };
@@ -337,6 +350,8 @@ const AdminChatInbox = () => {
                         scope={SCOPE}
                         title="Inbox"
                         emptyHint="Customer conversations will appear here."
+                        onConversationAction={handleConversationAction}
+                        actions={['pin', 'archive']}
                     />
                 </aside>
 

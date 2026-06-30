@@ -584,6 +584,12 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
 - List default HIDES archived + deleted-for-me threads; `?archived=true` returns ONLY archived.
   **delete-for-me is SOFT** — the transcript row is retained as an audit record, never hard-deleted.
 
+**Admin variant** — `PATCH /admin/chat/conversations/:id/state { pinned?, archived? }` (per-ADMIN-user,
+any conversation) for agent-inbox triage. **pin + archive only** — no mute (the admin is not a chat
+participant, so it would flip the customer's flag) and no delete-for-me (a thread must stay visible to the
+rest of the support team). The admin inbox hides the admin's own archived threads by default;
+`?archived=true` shows them. The flags are surfaced per-admin via `serializeForSupport(conv, adminId)`.
+
 ## §P2-B — Message reactions (additive)
 | # | Method | Path | Body | Success | Codes |
 |---|--------|------|------|---------|-------|

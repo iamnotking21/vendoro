@@ -40,6 +40,7 @@ const {
     adminTyping,
     adminUpdateConversation,
     adminReportConversation,
+    adminSetConversationState,
     adminReactToMessage,
     adminEditMessage,
     adminDeleteMessage,
@@ -135,6 +136,9 @@ router.route('/admin/chat/conversations')
 router.route('/admin/chat/conversations/:id')
     .get(isAuthenticatedUser, authorizeRoles('admin'), adminGetConversation)    // §4.2 get any
     .patch(isAuthenticatedUser, authorizeRoles('admin'), adminUpdateConversation); // §4.7 close/reopen/block
+
+router.route('/admin/chat/conversations/:id/state')
+    .patch(isAuthenticatedUser, authorizeRoles('admin'), adminSetConversationState); // P2 admin pin/archive
 
 router.route('/admin/chat/conversations/:id/messages')
     .get(isAuthenticatedUser, authorizeRoles('admin'), adminGetMessages)        // §4.3 history

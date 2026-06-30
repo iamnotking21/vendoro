@@ -69,8 +69,13 @@ const CONV_MAX_LIMIT = 50;
 // can never match the viewer), then overwrite the top-level unreadCount with the
 // support participant's count (api §9-C). No change to the frozen serialize(); the key
 // stays `unreadCount`.
-const serializeForSupport = (conv) => {
-    const out = conv.serialize(null);
+// `viewerUserId` is the admin's User id (P2 admin pin/archive): serialize() computes the
+// per-viewer `pinned`/`archived` flags against it (the admin manages the inbox per their own
+// account). The admin is NOT a chat participant, so serialize()'s participant-derived
+// unreadCount is 0 and `muted` is false — we then overwrite unreadCount with the SUPPORT
+// party's count (api §9-C). Passing null (the prior default) keeps the flags false.
+const serializeForSupport = (conv, viewerUserId = null) => {
+    const out = conv.serialize(viewerUserId);
     const support = conv.participants.find((p) => p.role === 'support');
     out.unreadCount = support ? support.unreadCount : 0;
     return out;
@@ -1001,6 +1006,45 @@ exports.deleteConversation = asyncErrorHandler(async (req, res, next) => {
     res.status(200).json({ success: true });
 });
 
+// PATCH /api/v1/admin/chat/conversations/:id/state — agent inbox pin / archive (P2 admin).
+// Per-ADMIN-USER (the management arrays are keyed by user id), applied to ANY conversation.
+// NO mute (the admin is not a chat participant — muting would flip the CUSTOMER's flag) and
+// NO delete-for-me (a thread must stay visible to the rest of the support team).
+exports.adminSetConversationState = asyncErrorHandler(async (req, res, next) => {
+    const readBool = (key) => {
+        if (req.body[key] === undefined || req.body[key] === null) return undefined;
+        if (typeof req.body[key] !== 'boolean') throw new ErrorHandler(`${key} must be a boolean`, 400);
+        return req.body[key];
+    };
+    if (req.body.muted !== undefined) {
+        return next(new ErrorHandler('muted is not supported for support agents', 400));
+    }
+    const pinned = readBool('pinned');
+    const archived = readBool('archived');
+    if (pinned === undefined && archived === undefined) {
+        return next(new ErrorHandler('Provide at least one of: pinned, archived', 400));
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    const update = {};
+    const addOrPull = (flag, field) => {
+        if (flag === undefined) return;
+        const op = flag ? '$addToSet' : '$pull';
+        update[op] = { ...(update[op] || {}), [field]: req.user._id };
+    };
+    addOrPull(pinned, 'pinnedFor');
+    addOrPull(archived, 'archivedFor');
+
+    const result = await Conversation.updateOne({ _id: req.params.id }, update); // any conversation
+    if (result.matchedCount === 0) {
+        return next(new ErrorHandler('Conversation not found', 404));
+    }
+    const conversation = await Conversation.findById(req.params.id);
+    res.status(200).json({ success: true, conversation: serializeForSupport(conversation, req.user._id) });
+});
+
 // GET /api/v1/{,admin/}chat/link-preview?url= — SSRF-guarded OG preview (P3). Shared by both
 // scopes (any authenticated user). 400 only on a missing/oversized/non-http(s) url; a blocked
 // or unreachable url returns 200 { preview: null } (no oracle — see utils/linkPreview.js).
@@ -1139,14 +1183,22 @@ async function handleUpload(req, uploaderRole) {
 // role==='support' (user:null); sent messages persist senderUser:null (api §9-A).
 // ============================================================================
 
-// GET /api/v1/admin/chat/conversations — support inbox (+ search). §4.1
+// GET /api/v1/admin/chat/conversations — support inbox (+ search). §4.1 (+ P2 admin archive)
 exports.adminListConversations = asyncErrorHandler(async (req, res, next) => {
-    const { items, hasMore, nextCursor } = await queryConversationList(req, {});
+    // The agent inbox hides the admin's own ARCHIVED threads by default; ?archived=true shows
+    // only them (the "Archived" tab) — per-admin-user, like the customer list (P1-D).
+    const baseFilter = {};
+    if (str(req.query.archived) === 'true') {
+        baseFilter.archivedFor = req.user._id;
+    } else {
+        baseFilter.archivedFor = { $ne: req.user._id };
+    }
+    const { items, hasMore, nextCursor } = await queryConversationList(req, baseFilter);
 
     res.status(200).json({
         success: true,
         count: items.length,
-        conversations: items.map(serializeForSupport),
+        conversations: items.map((c) => serializeForSupport(c, req.user._id)),
         nextCursor,
         hasMore,
     });
@@ -1161,7 +1213,7 @@ exports.adminGetConversation = asyncErrorHandler(async (req, res, next) => {
     if (!conversation) {
         return next(new ErrorHandler('Conversation not found', 404));
     }
-    res.status(200).json({ success: true, conversation: serializeForSupport(conversation) });
+    res.status(200).json({ success: true, conversation: serializeForSupport(conversation, req.user._id) });
 });
 
 // GET /api/v1/admin/chat/conversations/:id/messages — history. §4.3
@@ -1276,7 +1328,7 @@ exports.adminMarkRead = asyncErrorHandler(async (req, res, next) => {
 
     res.status(200).json({
         success: true,
-        conversation: serializeForSupport(conversation),
+        conversation: serializeForSupport(conversation, req.user._id),
         unreadCount: 0,
         lastReadMessageId: lastReadMessageId ? lastReadMessageId.toString() : null,
     });
@@ -1348,7 +1400,7 @@ exports.adminUpdateConversation = asyncErrorHandler(async (req, res, next) => {
         return next(err);
     }
 
-    res.status(200).json({ success: true, conversation: serializeForSupport(conversation) });
+    res.status(200).json({ success: true, conversation: serializeForSupport(conversation, req.user._id) });
 });
 
 // POST /api/v1/admin/chat/conversations/:id/report — support files a report. §4.8

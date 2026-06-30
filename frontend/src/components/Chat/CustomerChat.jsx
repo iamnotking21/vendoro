@@ -203,6 +203,7 @@ const CustomerChat = () => {
             mute: { muted: true },
             unmute: { muted: false },
             archive: { archived: true },
+            unarchive: { archived: false },
         }[action];
         if (patch) dispatch(setConversationState(id, patch, SCOPE)).catch(() => {});
     };

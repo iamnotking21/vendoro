@@ -56,6 +56,24 @@ describe('ConversationList — P1-D management menu', () => {
         expect(onAction).toHaveBeenCalledWith('c1', 'delete');
     });
 
+    it('limits the menu to the provided actions (admin inbox: pin + archive only)', () => {
+        render(<ConversationList conversations={[conv()]} activeId={null} scope="admin" onConversationAction={jest.fn()} actions={['pin', 'archive']} />);
+        openMenu();
+        const menu = screen.getByRole('menu');
+        expect(within(menu).getByText('Pin')).toBeInTheDocument();
+        expect(within(menu).getByText('Archive')).toBeInTheDocument();
+        expect(within(menu).queryByText('Mute')).not.toBeInTheDocument();
+        expect(within(menu).queryByText(/delete for me/i)).not.toBeInTheDocument();
+    });
+
+    it('shows Unarchive and raises (id, "unarchive") for an archived row', () => {
+        const onAction = jest.fn();
+        render(<ConversationList conversations={[conv({ archived: true })]} activeId={null} scope="admin" onConversationAction={onAction} actions={['pin', 'archive']} />);
+        openMenu();
+        fireEvent.click(screen.getByText('Unarchive'));
+        expect(onAction).toHaveBeenCalledWith('c1', 'unarchive');
+    });
+
     it('renders pinned and muted indicators on the row', () => {
         render(<ConversationList conversations={[conv({ pinned: true, muted: true })]} activeId={null} scope="customer" onConversationAction={jest.fn()} />);
         expect(screen.getByText('Pinned')).toBeInTheDocument(); // sr-only label

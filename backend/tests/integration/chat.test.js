@@ -524,6 +524,69 @@ describe('P1-D conversation management', () => {
 });
 
 // ============================================================================
+// P2 admin — agent inbox pin / archive (per-admin-user)
+// ============================================================================
+describe('P2 admin conversation management', () => {
+    const stateUrl = (id) => `${adminBase}/${id}/state`;
+
+    it('an admin pins a conversation; the flag is surfaced per-admin in the inbox', async () => {
+        const admin = await createAdmin();
+        const conv = await makeConversation(await createUser());
+        const res = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(admin)).send({ pinned: true });
+        expect(res.status).toBe(200);
+        expect(res.body.conversation.pinned).toBe(true);
+
+        const list = await request(app).get(adminBase).set('Cookie', cookieFor(admin));
+        const row = list.body.conversations.find((c) => c.id === conv._id.toString());
+        expect(row.pinned).toBe(true);
+    });
+
+    it('pin/archive is PER-ADMIN — a second admin does not see the first admin’s flags', async () => {
+        const a1 = await createAdmin();
+        const a2 = await createAdmin();
+        const conv = await makeConversation(await createUser());
+        await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(a1)).send({ pinned: true });
+
+        const list2 = await request(app).get(adminBase).set('Cookie', cookieFor(a2));
+        const row = list2.body.conversations.find((c) => c.id === conv._id.toString());
+        expect(row.pinned).toBe(false);
+    });
+
+    it('archiving hides the thread from the default inbox; ?archived=true shows only it', async () => {
+        const admin = await createAdmin();
+        const a = await makeConversation(await createUser(), { lastMessageAt: new Date(Date.now() - 1000) });
+        const b = await makeConversation(await createUser(), { lastMessageAt: new Date() });
+        await request(app).patch(stateUrl(a._id)).set('Cookie', cookieFor(admin)).send({ archived: true });
+
+        const def = await request(app).get(adminBase).set('Cookie', cookieFor(admin));
+        const defIds = def.body.conversations.map((c) => c.id);
+        expect(defIds).toContain(b._id.toString());
+        expect(defIds).not.toContain(a._id.toString());
+
+        const arch = await request(app).get(`${adminBase}?archived=true`).set('Cookie', cookieFor(admin));
+        expect(arch.body.conversations.map((c) => c.id)).toEqual([a._id.toString()]);
+    });
+
+    it('rejects mute (admin is not a participant) and an empty body; 404 for a missing conversation', async () => {
+        const admin = await createAdmin();
+        const conv = await makeConversation(await createUser());
+        const muted = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(admin)).send({ muted: true });
+        const none = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(admin)).send({});
+        const missing = await request(app).patch(stateUrl(newId())).set('Cookie', cookieFor(admin)).send({ pinned: true });
+        expect(muted.status).toBe(400);
+        expect(none.status).toBe(400);
+        expect(missing.status).toBe(404);
+    });
+
+    it('a non-admin cannot reach the admin state endpoint (403)', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const res = await request(app).patch(stateUrl(conv._id)).set('Cookie', cookieFor(user)).send({ pinned: true });
+        expect(res.status).toBe(403);
+    });
+});
+
+// ============================================================================
 // P1-C — quote-reply (replyTo + denormalized replyPreview)
 // ============================================================================
 describe('P1-C quote-reply', () => {

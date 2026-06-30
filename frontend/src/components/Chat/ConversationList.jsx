@@ -59,6 +59,9 @@ const ConversationList = ({
     // onConversationAction(id, 'pin'|'unpin'|'mute'|'unmute'|'archive'|'delete').
     // Omitted (e.g. the shared-support inbox) → no per-row management UI.
     onConversationAction,
+    // Which management actions the menu offers (customer gets all; the admin inbox gets
+    // 'pin'+'archive' only — mute/delete don't apply to a shared, team-visible thread).
+    actions = ['pin', 'mute', 'archive', 'delete'],
 }) => {
     // Near-bottom scroll → fetch the next cursor page (support inbox infinite scroll).
     const handleScroll = (e) => {
@@ -231,26 +234,34 @@ const ConversationList = ({
                     anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                     transformOrigin={{ vertical: 'top', horizontal: 'right' }}
                 >
-                    <MenuItem onClick={() => runAction(menu.conv?.pinned ? 'unpin' : 'pin')}>
-                        <ListItemIcon>
-                            {menu.conv?.pinned
-                                ? <PushPinOutlinedIcon fontSize="small" />
-                                : <PushPinIcon fontSize="small" />}
-                        </ListItemIcon>
-                        {menu.conv?.pinned ? 'Unpin' : 'Pin'}
-                    </MenuItem>
-                    <MenuItem onClick={() => runAction(menu.conv?.muted ? 'unmute' : 'mute')}>
-                        <ListItemIcon><NotificationsOffOutlinedIcon fontSize="small" /></ListItemIcon>
-                        {menu.conv?.muted ? 'Unmute' : 'Mute'}
-                    </MenuItem>
-                    <MenuItem onClick={() => runAction('archive')}>
-                        <ListItemIcon><ArchiveOutlinedIcon fontSize="small" /></ListItemIcon>
-                        Archive
-                    </MenuItem>
-                    <MenuItem onClick={() => runAction('delete')} className="!text-red-600">
-                        <ListItemIcon><DeleteOutlineIcon fontSize="small" className="text-red-600" /></ListItemIcon>
-                        Delete for me
-                    </MenuItem>
+                    {actions.includes('pin') && (
+                        <MenuItem onClick={() => runAction(menu.conv?.pinned ? 'unpin' : 'pin')}>
+                            <ListItemIcon>
+                                {menu.conv?.pinned
+                                    ? <PushPinOutlinedIcon fontSize="small" />
+                                    : <PushPinIcon fontSize="small" />}
+                            </ListItemIcon>
+                            {menu.conv?.pinned ? 'Unpin' : 'Pin'}
+                        </MenuItem>
+                    )}
+                    {actions.includes('mute') && (
+                        <MenuItem onClick={() => runAction(menu.conv?.muted ? 'unmute' : 'mute')}>
+                            <ListItemIcon><NotificationsOffOutlinedIcon fontSize="small" /></ListItemIcon>
+                            {menu.conv?.muted ? 'Unmute' : 'Mute'}
+                        </MenuItem>
+                    )}
+                    {actions.includes('archive') && (
+                        <MenuItem onClick={() => runAction(menu.conv?.archived ? 'unarchive' : 'archive')}>
+                            <ListItemIcon><ArchiveOutlinedIcon fontSize="small" /></ListItemIcon>
+                            {menu.conv?.archived ? 'Unarchive' : 'Archive'}
+                        </MenuItem>
+                    )}
+                    {actions.includes('delete') && (
+                        <MenuItem onClick={() => runAction('delete')} className="!text-red-600">
+                            <ListItemIcon><DeleteOutlineIcon fontSize="small" className="text-red-600" /></ListItemIcon>
+                            Delete for me
+                        </MenuItem>
+                    )}
                 </Menu>
             )}
         </div>
