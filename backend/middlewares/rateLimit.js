@@ -163,6 +163,16 @@ const chatAttachmentServeLimiter = makeLimiter({
     message: 'Too many attachment requests, please slow down.',
 });
 
+// F9 P3 LINK PREVIEW backstop. This endpoint makes a SERVER-SIDE fetch to a user-supplied URL
+// (SSRF-guarded in utils/linkPreview.js), so it is abuse-prone (fan-out, scanning attempts);
+// a tight per-action cap on top of the SSRF guard limits the blast radius.
+const chatLinkPreviewLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_LINKPREVIEW_MAX, 30),
+    prefix: 'rl:chatlinkprev:',
+    message: 'Too many link previews, please slow down.',
+});
+
 module.exports = {
     makeLimiter,
     globalLimiter,
@@ -179,4 +189,5 @@ module.exports = {
     chatReportLimiter,
     chatUploadLimiter,
     chatAttachmentServeLimiter,
+    chatLinkPreviewLimiter,
 };

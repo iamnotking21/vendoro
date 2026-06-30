@@ -365,6 +365,10 @@ All M1–M5 read shapes are covered by the **existing** Conversation/Message ind
   video class cap; the route parser ceiling is the largest class cap. Served inline. No new index.
 - **P3 voice/audio:** attachment `type` enum gains `'audio'` (same three places). Validation adds
   ogg/mp3 magic bytes + EBML-with-`audio/webm`-declared → audio; 25 MB audio class cap. Served inline.
-- **Multi-instance presence:** `presenceTracker` reads/writes SHARED Redis counters (`presence:user:<id>`,
-  `presence:support:agents`, `presence:lastseen:<id>`) when `REDIS_URL` is set, with the in-memory maps
-  as the single-instance fallback. Presence remains EPHEMERAL (not a document field) — schema unchanged.
+- **Multi-instance presence (heartbeat-TTL):** `presenceTracker` tracks each open stream as a connection
+  with a freshness timestamp in a SHARED Redis sorted set (`presence:user:<id>`, `presence:support:agents`;
+  member=connId, score=last-heartbeat) when `REDIS_URL` is set; refreshed ~20s, TTL ~60s, pruned on read.
+  Crash-safe (a dead instance's connections expire). In-memory fallback otherwise. Presence stays EPHEMERAL
+  — schema unchanged.
+- **Link preview (P3):** no schema change. `GET /chat/link-preview` is a stateless, SSRF-guarded server
+  fetch with an in-process TTL cache; nothing persisted.

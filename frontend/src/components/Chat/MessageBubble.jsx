@@ -8,7 +8,8 @@ import ShortcutIcon from '@mui/icons-material/Shortcut';
 import DoNotDisturbAltIcon from '@mui/icons-material/DoNotDisturbAlt';
 import DeliveryTicks from './DeliveryTicks';
 import MessageAttachments from './MessageAttachments';
-import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateReactions } from './chatUtils';
+import LinkPreview from './LinkPreview';
+import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateReactions, extractFirstUrl } from './chatUtils';
 
 // One chat bubble. Alignment is driven by `mine` (computed by the thread from
 // message.senderRole === viewerRole), matching the legacy MyChats bubble look:
@@ -21,7 +22,7 @@ import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateR
 // while the meta row (sender · time · ticks) is preserved.
 const MessageBubble = ({
     message, mine, peerLabel = 'Support', viewerRole,
-    onRetry, onDiscard, onReply, onReact, onEdit, onDelete, onForward, canModerate = false,
+    onRetry, onDiscard, onReply, onReact, onEdit, onDelete, onForward, onLinkPreview, canModerate = false,
 }) => {
     const {
         body, type, status, pending, failed, createdAt,
@@ -73,6 +74,9 @@ const MessageBubble = ({
     const canDelete = !!onDelete && (mine || canModerate) && !pending && !failed;
     // Forward any settled message (own or peer) into another of the customer's threads.
     const canForward = !!onForward && !pending && !failed;
+    // P3 link preview: the first URL in a settled text body (rendered as a card below it).
+    const previewUrl = onLinkPreview && hasBody && !pending && !failed && !editing
+        ? extractFirstUrl(body) : null;
     const reactionChips = aggregateReactions(reactions, viewerRole);
 
     const react = (emoji) => {
@@ -148,6 +152,8 @@ const MessageBubble = ({
                     {body}
                 </div>
             )}
+
+            {previewUrl && <LinkPreview url={previewUrl} onFetch={onLinkPreview} />}
 
             <span className="flex items-center gap-1 text-[10px] text-ink-muted px-1">
                 <span>{mine ? 'You' : peerLabel}</span>

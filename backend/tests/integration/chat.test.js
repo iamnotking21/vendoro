@@ -115,6 +115,40 @@ describe('M2 atomic unread/lastMessage counter writes', () => {
 });
 
 // ============================================================================
+// P3 — link preview (SSRF-guarded)
+// ============================================================================
+describe('P3 link preview', () => {
+    const url = '/api/v1/chat/link-preview';
+
+    it('400 for a missing or non-http(s) url', async () => {
+        const user = await createUser();
+        const missing = await request(app).get(url).set('Cookie', cookieFor(user));
+        const ftp = await request(app).get(`${url}?url=${encodeURIComponent('ftp://example.com')}`).set('Cookie', cookieFor(user));
+        const js = await request(app).get(`${url}?url=${encodeURIComponent('javascript:alert(1)')}`).set('Cookie', cookieFor(user));
+        expect(missing.status).toBe(400);
+        expect(ftp.status).toBe(400);
+        expect(js.status).toBe(400);
+    });
+
+    it('returns 200 { preview: null } for an SSRF-blocked target (no oracle)', async () => {
+        const user = await createUser();
+        // a loopback literal is rejected by the guard BEFORE any network call → null, not an error
+        const res = await request(app).get(`${url}?url=${encodeURIComponent('http://127.0.0.1:9/')}`).set('Cookie', cookieFor(user));
+        expect(res.status).toBe(200);
+        expect(res.body.preview).toBeNull();
+
+        const meta = await request(app).get(`${url}?url=${encodeURIComponent('http://169.254.169.254/latest/meta-data/')}`).set('Cookie', cookieFor(user));
+        expect(meta.status).toBe(200);
+        expect(meta.body.preview).toBeNull();
+    });
+
+    it('401 when unauthenticated', async () => {
+        const res = await request(app).get(`${url}?url=${encodeURIComponent('https://example.com')}`);
+        expect(res.status).toBe(401);
+    });
+});
+
+// ============================================================================
 // P2-C — forward messages (same-customer guard)
 // ============================================================================
 describe('P2-C forward message', () => {

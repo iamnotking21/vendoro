@@ -29,6 +29,7 @@ const MessageThread = ({
     onEdit,
     onDelete,
     onForward,
+    onLinkPreview,
     canModerate = false,
     header = null,
     footer = null,
@@ -159,6 +160,7 @@ const MessageThread = ({
                             onEdit={onEdit}
                             onDelete={onDelete}
                             onForward={onForward}
+                            onLinkPreview={onLinkPreview}
                             canModerate={canModerate}
                         />
                     ))

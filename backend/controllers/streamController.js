@@ -11,7 +11,12 @@ const presenceTracker = require('../realtime/presenceTracker');
 // long-lived connections (each holds a socket + listener + heartbeat timer).
 const MAX_STREAMS_PER_USER = 5;
 const HEARTBEAT_MS = 25000;
+// Presence freshness refresh — comfortably inside presenceTracker's TTL (≈60s) so a live
+// connection never goes stale, but frequent enough that a dead one expires promptly.
+const PRESENCE_HEARTBEAT_MS = 20000;
 const activeStreams = new Map(); // userId -> open stream count
+let connSeq = 0;
+const nextConnId = (userId) => `${userId}:${Date.now()}:${(connSeq += 1)}`;
 
 // Shared SSE plumbing: set headers, return a send() fn and a per-user-capped
 // teardown. Returns null (after sending a 429 via next) if the user is over cap.
@@ -165,8 +170,16 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
     // Presence (realtime §5): this open chat stream makes the user reachable. Tracked
     // here (not in openStream) so presence stays chat-scoped and off the shared
     // order/admin streams. Called AFTER the `ready` send so the connecting client's
-    // own snapshot isn't racing its own transition frame.
-    await presenceTracker.onConnect(userId, req.user.role);
+    // own snapshot isn't racing its own transition frame. Each connection has its own
+    // connId so the heartbeat-TTL tracker can expire a dead one independently.
+    const connId = nextConnId(userId);
+    await presenceTracker.onConnect(userId, req.user.role, connId);
+    // Refresh this connection's presence freshness on an interval (heartbeat-TTL): a
+    // crashed instance stops refreshing and its presence expires instead of leaking.
+    const presenceHeartbeat = setInterval(
+        () => presenceTracker.heartbeat(userId, req.user.role, connId),
+        PRESENCE_HEARTBEAT_MS,
+    );
 
     // One handler maps each {event,data} bus frame onto the matching named SSE event.
     // The bus `data` is ALREADY the byte-identical serialized shape (chatEvents.js /
@@ -212,8 +225,9 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
         // EVERY channel this connection bound, and fire the presence disconnect (which
         // publishes offline/last-seen on the last stream close).
         stream.onClose(() => unsubscribers.forEach((fn) => fn()));
+        clearInterval(presenceHeartbeat);
         // best-effort, fire-and-forget on teardown (internally swallows store errors).
-        presenceTracker.onDisconnect(userId, req.user.role);
+        presenceTracker.onDisconnect(userId, req.user.role, connId);
         res.end();
     });
 });

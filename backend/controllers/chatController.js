@@ -7,6 +7,7 @@ const asyncErrorHandler = require('../middlewares/asyncErrorHandler');
 const ErrorHandler = require('../utils/errorHandler');
 const { publishMessage, publishMessageUpdate, publishReceipt, publishTyping } = require('../realtime/chatEvents');
 const { notifyOnNewMessage } = require('../utils/chatNotify');
+const { fetchLinkPreview } = require('../utils/linkPreview');
 const store = require('../config/chatAttachmentStore');
 const {
     validateUpload,
@@ -998,6 +999,18 @@ exports.deleteConversation = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler('Conversation not found', 404)); // no-leak
     }
     res.status(200).json({ success: true });
+});
+
+// GET /api/v1/{,admin/}chat/link-preview?url= — SSRF-guarded OG preview (P3). Shared by both
+// scopes (any authenticated user). 400 only on a missing/oversized/non-http(s) url; a blocked
+// or unreachable url returns 200 { preview: null } (no oracle — see utils/linkPreview.js).
+exports.getLinkPreview = asyncErrorHandler(async (req, res, next) => {
+    const url = str(req.query.url);
+    if (!url || url.length > 2048 || !/^https?:\/\//i.test(url)) {
+        return next(new ErrorHandler('A valid http(s) url is required', 400));
+    }
+    const preview = await fetchLinkPreview(url);
+    res.status(200).json({ success: true, preview });
 });
 
 // POST /api/v1/chat/attachments — customer uploads one attachment. §P1-A.1

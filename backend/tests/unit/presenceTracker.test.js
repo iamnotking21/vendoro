@@ -1,84 +1,102 @@
-// Presence transition logic (in-memory path: getClient() -> null). Verifies the 0↔1 edge
-// publishing and the read helpers. The Redis path uses the SAME branch logic keyed off the
-// atomic INCR/DECR return value, so this exercises the transition contract directly.
+// Presence heartbeat-TTL logic (in-memory path: getClient() -> null). Verifies per-connection
+// 0↔1 edge publishing AND crash-safety: a connection that stops heartbeating goes stale and is
+// pruned (reads as offline) without ever firing onDisconnect. The Redis path uses the SAME
+// freshness logic over a sorted set.
 
 jest.mock('../../realtime/bus', () => ({ publish: jest.fn() }));
 jest.mock('../../utils/redisClient', () => ({ getClient: jest.fn(() => null) }));
 
 let presence;
 let publish;
+let nowSpy;
+let clock;
 
 beforeEach(() => {
     jest.resetModules();
+    clock = 1_000_000;
+    nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
     // eslint-disable-next-line global-require
     publish = require('../../realtime/bus').publish;
     publish.mockClear();
     // eslint-disable-next-line global-require
     presence = require('../../realtime/presenceTracker');
 });
+afterEach(() => nowSpy.mockRestore());
 
-const supportFrames = () => publish.mock.calls.filter(([ch]) => ch === 'presence:support').map(([, f]) => f.data);
-const inboxFrames = () => publish.mock.calls.filter(([ch]) => ch === 'support:inbox').map(([, f]) => f.data);
+const inbox = () => publish.mock.calls.filter(([ch]) => ch === 'support:inbox').map(([, f]) => f.data);
+const supp = () => publish.mock.calls.filter(([ch]) => ch === 'presence:support').map(([, f]) => f.data);
 
-describe('presenceTracker — customer', () => {
-    it('publishes online only on the 0->1 edge and offline + last-seen on ->0', async () => {
-        await presence.onConnect('cust1', 'user');   // 0 -> 1
-        await presence.onConnect('cust1', 'user');   // 1 -> 2 (no publish)
-        expect(inboxFrames().filter((d) => d.state === 'online')).toHaveLength(1);
-        expect(await presence.isOnline('cust1')).toBe(true);
+describe('presenceTracker — per-connection edges', () => {
+    it('publishes online on the first connection and offline when the last closes', async () => {
+        await presence.onConnect('c1', 'user', 'conn1'); // 0 -> 1 online
+        await presence.onConnect('c1', 'user', 'conn2'); // 1 -> 2 (no publish)
+        expect(inbox().filter((d) => d.state === 'online')).toHaveLength(1);
+        expect(await presence.isOnline('c1')).toBe(true);
 
-        await presence.onDisconnect('cust1', 'user'); // 2 -> 1 (no publish)
-        expect(inboxFrames().filter((d) => d.state === 'offline')).toHaveLength(0);
+        await presence.onDisconnect('c1', 'user', 'conn1'); // 2 -> 1 (no publish)
+        expect(inbox().filter((d) => d.state === 'offline')).toHaveLength(0);
 
-        await presence.onDisconnect('cust1', 'user'); // 1 -> 0 (offline + last-seen)
-        const offline = inboxFrames().filter((d) => d.state === 'offline');
-        expect(offline).toHaveLength(1);
-        expect(offline[0].senderRole).toBe('customer');
-        expect(offline[0].lastSeen).toBeTruthy();
-        expect(await presence.isOnline('cust1')).toBe(false);
-        expect(await presence.getLastSeen('cust1')).toBeTruthy();
+        await presence.onDisconnect('c1', 'user', 'conn2'); // 1 -> 0 offline
+        expect(inbox().filter((d) => d.state === 'offline')).toHaveLength(1);
+        expect(await presence.isOnline('c1')).toBe(false);
+        expect(await presence.getLastSeen('c1')).toBeTruthy();
     });
-});
 
-describe('presenceTracker — shared support aggregate', () => {
-    it('publishes support online on the first agent and offline on the last', async () => {
-        await presence.onConnect('agentA', 'admin'); // 0 -> 1 online
-        await presence.onConnect('agentB', 'admin'); // 1 -> 2 (no publish)
-        expect(supportFrames().filter((d) => d.state === 'online')).toHaveLength(1);
+    it('support aggregate: online on first agent, offline on last', async () => {
+        await presence.onConnect('a1', 'admin', 'ca');
+        await presence.onConnect('a2', 'admin', 'cb');
+        expect(supp().filter((d) => d.state === 'online')).toHaveLength(1);
         expect(await presence.isSupportOnline()).toBe(true);
-
-        await presence.onDisconnect('agentA', 'admin'); // 2 -> 1 (no publish)
-        await presence.onDisconnect('agentB', 'admin'); // 1 -> 0 offline
-        expect(supportFrames().filter((d) => d.state === 'offline')).toHaveLength(1);
+        await presence.onDisconnect('a1', 'admin', 'ca');
+        await presence.onDisconnect('a2', 'admin', 'cb');
+        expect(supp().filter((d) => d.state === 'offline')).toHaveLength(1);
         expect(await presence.isSupportOnline()).toBe(false);
     });
+});
 
-    it('support aggregate frame carries the null-user shape', async () => {
-        await presence.onConnect('agentA', 'admin');
-        const f = supportFrames()[0];
-        expect(f).toMatchObject({ userId: null, senderRole: 'support', state: 'online' });
+describe('presenceTracker — heartbeat-TTL crash safety', () => {
+    it('a connection that stops heartbeating goes stale and reads offline (no disconnect)', async () => {
+        await presence.onConnect('c1', 'user', 'conn1');
+        expect(await presence.isOnline('c1')).toBe(true);
+
+        // simulate the owning instance dying: no heartbeat, no onDisconnect. Advance past TTL.
+        clock += presence.PRESENCE_TTL_MS + 1;
+        expect(await presence.isOnline('c1')).toBe(false); // pruned — never leaks "online"
+    });
+
+    it('a heartbeat within the TTL keeps the connection fresh', async () => {
+        await presence.onConnect('c1', 'user', 'conn1');
+        clock += presence.PRESENCE_TTL_MS - 5000;
+        await presence.heartbeat('c1', 'user', 'conn1'); // refresh
+        clock += presence.PRESENCE_TTL_MS - 5000;        // total > TTL since connect, but < TTL since heartbeat
+        expect(await presence.isOnline('c1')).toBe(true);
     });
 });
 
-describe('presenceTracker — Redis path keys off the atomic counter', () => {
-    it('publishes online once when INCR returns 1, not on subsequent increments', async () => {
-        const store = new Map();
+describe('presenceTracker — Redis path freshness', () => {
+    it('prunes stale members from the sorted set on read', async () => {
+        const z = new Map(); // key -> Map<member, score>
+        const zget = (k) => { if (!z.has(k)) z.set(k, new Map()); return z.get(k); };
         const client = {
-            incr: async (k) => { const n = (store.get(k) || 0) + 1; store.set(k, n); return n; },
-            decr: async (k) => { const n = (store.get(k) || 0) - 1; store.set(k, n); return n; },
-            get: async (k) => (store.has(k) ? String(store.get(k)) : null),
-            set: async (k, v) => { store.set(k, v); },
-            del: async (k) => { store.delete(k); },
+            zadd: async (k, score, m) => { zget(k).set(m, Number(score)); },
+            zrem: async (k, m) => { zget(k).delete(m); },
+            zcard: async (k) => zget(k).size,
+            zremrangebyscore: async (k, min, max) => {
+                const hi = String(max).startsWith('(') ? Number(String(max).slice(1)) : Number(max);
+                for (const [m, s] of zget(k)) if (s < hi) zget(k).delete(m);
+            },
+            get: async () => null,
+            set: async () => {},
+            del: async () => {},
         };
         // eslint-disable-next-line global-require
         require('../../utils/redisClient').getClient.mockReturnValue(client);
 
-        await presence.onConnect('c1', 'user'); // incr -> 1 -> online
-        await presence.onConnect('c1', 'user'); // incr -> 2 -> no publish
-        expect(inboxFrames().filter((d) => d.state === 'online')).toHaveLength(1);
+        await presence.onConnect('c1', 'user', 'conn1');
         expect(await presence.isOnline('c1')).toBe(true);
+        clock += presence.PRESENCE_TTL_MS + 1;
+        expect(await presence.isOnline('c1')).toBe(false);
 
-        // restore default null for other suites
         // eslint-disable-next-line global-require
         require('../../utils/redisClient').getClient.mockReturnValue(null);
     });

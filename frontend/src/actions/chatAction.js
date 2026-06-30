@@ -515,6 +515,18 @@ export const searchMessages = (conversationId, q, scope = 'customer') => async (
     }
 };
 
+// --- P3 link preview (SSRF-guarded server fetch) ----------------------------
+// Returns the preview object or null (null = blocked/unreachable/no-tags — the server never
+// distinguishes, so neither do we). Ephemeral display data; dispatches nothing to the slice.
+export const fetchLinkPreview = (url, scope = 'customer') => async () => {
+    try {
+        const { data } = await axios.get(`${base(scope)}/link-preview?url=${encodeURIComponent(url)}`);
+        return data.preview || null;
+    } catch (_) {
+        return null; // 4xx/timeout → just don't show a card
+    }
+};
+
 export const clearChatErrors = () => (dispatch) => dispatch({ type: CLEAR_CHAT_ERRORS });
 
 /* ----------------------------------------------------------------------------

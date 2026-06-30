@@ -2,32 +2,30 @@ const { publish } = require('./bus');
 const { getClient } = require('../utils/redisClient');
 
 // F9 real-time chat — PRESENCE (realtime contract §5). Online/away/offline is a DERIVED,
-// EPHEMERAL signal: never a field on any document, computed purely from live SSE
-// connections. streamController calls onConnect/onDisconnect ONLY from the chat/notif
-// stream (the stream the chat client actually opens), so "online" == "has ≥1 open chat SSE
-// stream" — reachable-for-chat (realtime R7).
+// EPHEMERAL signal computed from live SSE connections (never a document field).
 //
-// MULTI-INSTANCE (realtime R6 — the seam the WAVE-1 note flagged is now wired): the
-// connection COUNTERS live in a SHARED store when REDIS_URL is configured, so they are
-// correct across N app instances:
-//   - per-user open-stream count → `presence:user:<id>`        (INCR / DECR)
-//   - shared-Support agent count → `presence:support:agents`   (INCR / DECR)
-//   - per-user last-seen         → `presence:lastseen:<id>`    (SET / GET / DEL)
-// Transition publishes (0↔1 edges) key off the ATOMIC INCR/DECR RETURN VALUE, so exactly
-// ONE instance publishes the online/offline frame no matter which instance the socket lands
-// on (the bus already fans the published frame to every instance via Redis pub/sub). With NO
-// Redis, the same logic runs against the in-memory maps below — correct for single-instance.
+// HEARTBEAT-TTL model (the WAVE-1 R6 seam, hardened): every open chat stream is tracked as a
+// distinct CONNECTION with a freshness timestamp, refreshed by the stream's heartbeat. A user
+// is "online" iff they have ≥1 connection heartbeated within PRESENCE_TTL_MS. This is what
+// makes presence CRASH-SAFE across instances: if an app instance dies without firing
+// onDisconnect, its connections simply go STALE and are pruned on the next read/connect — they
+// can never leak a permanently-"online" user (the failure mode of a raw INCR/DECR counter).
 //
-// CAVEAT (documented): a process that crashes without firing onDisconnect leaks its Redis
-// counters (a user stays "online"). The production hardening is per-connection keys with a
-// heartbeat TTL; that is a follow-up. All ops here are BEST-EFFORT — a store error never
-// throws into the stream (presence is a courtesy, never load-bearing).
+// MULTI-INSTANCE: connections live in a SHARED Redis sorted set per subject when REDIS_URL is
+// set (member=connId, score=last-heartbeat ms): `presence:user:<id>`, `presence:support:agents`.
+// "fresh count" = ZCARD after pruning members with score < now-TTL. With no Redis the same logic
+// runs over in-memory maps (single-instance). The published online/offline transition frames are
+// BEST-EFFORT (a rare double-online across instances is harmless — presence is a STATE, not a
+// counter — and the authoritative read path is always TTL-pruned). Crash-driven offline has no
+// disconnect event, so no offline FRAME fires, but isOnline() reads false after the TTL — and
+// the realtime contract already self-heals presence on the client's reconnect/refetch.
 //
 // FRAME (realtime §2.4, FROZEN): { userId|null, senderRole, state, lastSeen|null }.
-// CHANNELS: a customer's transition → 'support:inbox'; the support aggregate → 'presence:support'.
 
 const SUPPORT_INBOX = 'support:inbox';
 const PRESENCE_SUPPORT = 'presence:support';
+// A connection is fresh for 60s; streamController refreshes well inside that (≈20s).
+const PRESENCE_TTL_MS = parseInt(process.env.CHAT_PRESENCE_TTL_MS, 10) || 60000;
 
 const KEY = {
     user: (id) => `presence:user:${id}`,
@@ -35,127 +33,143 @@ const KEY = {
     agents: 'presence:support:agents',
 };
 
-// In-memory fallback state (single-instance / no Redis). Per process.
-const streamCounts = new Map(); // userId -> open chat-stream ref-count
-const lastSeenMem = new Map();  // userId -> Date
-let supportAgentsMem = 0;       // open support/admin streams (aggregate)
+// In-memory fallback (single-instance). userConns: userId -> Map<connId, tsMs>.
+const userConns = new Map();
+const agentConns = new Map();   // connId -> tsMs
+const lastSeenMem = new Map();  // userId -> iso string
 
-// --- counter primitives, abstracted over Redis-or-memory (all async, all best-effort) ---
-async function incr(key, memBump) {
-    const client = getClient();
-    if (client) return client.incr(key);
-    return memBump(1);
-}
-async function decr(key, memBump) {
+const nowMs = () => Date.now();
+const getUserMap = (userId) => {
+    let m = userConns.get(userId);
+    if (!m) { m = new Map(); userConns.set(userId, m); }
+    return m;
+};
+const pruneMem = (map, min) => { for (const [m, ts] of map) if (ts < min) map.delete(m); };
+
+const redisKeyFor = (kind, userId) => (kind === 'agent' ? KEY.agents : KEY.user(userId));
+const memMapFor = (kind, userId) => (kind === 'agent' ? agentConns : getUserMap(userId));
+const kindFor = (role) => (role === 'admin' ? 'agent' : 'user');
+
+// Add/refresh a connection; return the fresh count BEFORE adding (for 0->1 edge detection).
+async function addConn(kind, userId, connId, t) {
     const client = getClient();
     if (client) {
-        const next = await client.decr(key);
-        if (next <= 0) await client.del(key); // floor at 0 + tidy the key
-        return Math.max(0, next);
+        const key = redisKeyFor(kind, userId);
+        await client.zremrangebyscore(key, '-inf', `(${t - PRESENCE_TTL_MS}`); // prune stale
+        const before = await client.zcard(key);
+        await client.zadd(key, t, connId);
+        return before;
     }
-    return memBump(-1);
+    const map = memMapFor(kind, userId);
+    pruneMem(map, t - PRESENCE_TTL_MS);
+    const before = map.size;
+    map.set(connId, t);
+    return before;
 }
 
-const bumpUser = (userId) => (delta) => {
-    const next = Math.max(0, (streamCounts.get(userId) || 0) + delta);
-    if (next === 0) streamCounts.delete(userId);
-    else streamCounts.set(userId, next);
-    return next;
-};
-const bumpAgents = (delta) => {
-    supportAgentsMem = Math.max(0, supportAgentsMem + delta);
-    return supportAgentsMem;
-};
-
-async function readCount(key, memGet) {
+// Remove a connection; return the fresh count AFTER removal (for 1->0 edge detection).
+async function removeConn(kind, userId, connId, t) {
     const client = getClient();
     if (client) {
-        const v = await client.get(key);
-        return parseInt(v || '0', 10) || 0;
+        const key = redisKeyFor(kind, userId);
+        await client.zrem(key, connId);
+        await client.zremrangebyscore(key, '-inf', `(${t - PRESENCE_TTL_MS}`);
+        return client.zcard(key);
     }
-    return memGet();
+    const map = memMapFor(kind, userId);
+    map.delete(connId);
+    pruneMem(map, t - PRESENCE_TTL_MS);
+    const after = map.size;
+    if (kind !== 'agent' && after === 0) userConns.delete(userId);
+    return after;
 }
 
-// A customer comes online (0->1) -> tell support. An agent coming online bumps the shared
-// aggregate; only its 0->1 edge publishes one frame for the whole "is support staffed" signal.
-async function onConnect(userId, role) {
+async function freshCount(kind, userId, t) {
+    const client = getClient();
+    if (client) {
+        const key = redisKeyFor(kind, userId);
+        await client.zremrangebyscore(key, '-inf', `(${t - PRESENCE_TTL_MS}`);
+        return client.zcard(key);
+    }
+    const map = kind === 'agent' ? agentConns : userConns.get(userId);
+    if (!map) return 0;
+    pruneMem(map, t - PRESENCE_TTL_MS);
+    return map.size;
+}
+
+const onlineFrame = (kind, userId) => (kind === 'agent'
+    ? { userId: null, senderRole: 'support', state: 'online', lastSeen: null }
+    : { userId: userId.toString(), senderRole: 'customer', state: 'online', lastSeen: null });
+const channelFor = (kind) => (kind === 'agent' ? PRESENCE_SUPPORT : SUPPORT_INBOX);
+
+// A connection opens. Publishes the online frame only on the 0->1 fresh-count edge.
+async function onConnect(userId, role, connId) {
     try {
-        if (role === 'admin') {
-            const agents = await incr(KEY.agents, bumpAgents);
-            if (agents === 1) {
-                publish(PRESENCE_SUPPORT, {
-                    event: 'presence',
-                    data: { userId: null, senderRole: 'support', state: 'online', lastSeen: null },
-                });
+        const kind = kindFor(role);
+        const before = await addConn(kind, userId, connId, nowMs());
+        if (before === 0) {
+            if (kind === 'user') {
+                const client = getClient();
+                if (client) await client.del(KEY.lastSeen(userId)); else lastSeenMem.delete(userId);
             }
-            return;
-        }
-        const count = await incr(KEY.user(userId), bumpUser(userId));
-        if (count === 1) {
-            const client = getClient();
-            if (client) await client.del(KEY.lastSeen(userId)); else lastSeenMem.delete(userId);
-            publish(SUPPORT_INBOX, {
-                event: 'presence',
-                data: { userId: userId.toString(), senderRole: 'customer', state: 'online', lastSeen: null },
-            });
+            publish(channelFor(kind), { event: 'presence', data: onlineFrame(kind, userId) });
         }
     } catch (_) { /* best-effort: a presence-store error never breaks the stream */ }
 }
 
-// A customer's LAST stream closing (->0) flips them offline with a last-seen. An agent's last
-// stream closing flips the shared aggregate offline (1->0 edge).
-async function onDisconnect(userId, role) {
+// Refresh a connection's freshness (called on the stream heartbeat). No publish.
+async function heartbeat(userId, role, connId) {
     try {
-        if (role === 'admin') {
-            const agents = await decr(KEY.agents, bumpAgents);
-            if (agents === 0) {
-                publish(PRESENCE_SUPPORT, {
-                    event: 'presence',
-                    data: { userId: null, senderRole: 'support', state: 'offline', lastSeen: new Date().toISOString() },
-                });
-            }
-            return;
-        }
-        const count = await decr(KEY.user(userId), bumpUser(userId));
-        if (count === 0) {
+        const kind = kindFor(role);
+        const t = nowMs();
+        const client = getClient();
+        if (client) await client.zadd(redisKeyFor(kind, userId), t, connId);
+        else memMapFor(kind, userId).set(connId, t);
+    } catch (_) { /* best-effort */ }
+}
+
+// A connection closes cleanly. Publishes offline + last-seen on the 1->0 fresh-count edge.
+async function onDisconnect(userId, role, connId) {
+    try {
+        const kind = kindFor(role);
+        const after = await removeConn(kind, userId, connId, nowMs());
+        if (after === 0) {
             const seen = new Date().toISOString();
-            const client = getClient();
-            if (client) await client.set(KEY.lastSeen(userId), seen); else lastSeenMem.set(userId, new Date(seen));
-            publish(SUPPORT_INBOX, {
+            if (kind === 'user') {
+                const client = getClient();
+                if (client) await client.set(KEY.lastSeen(userId), seen); else lastSeenMem.set(userId, seen);
+            }
+            publish(channelFor(kind), {
                 event: 'presence',
-                data: { userId: userId.toString(), senderRole: 'customer', state: 'offline', lastSeen: seen },
+                data: kind === 'agent'
+                    ? { userId: null, senderRole: 'support', state: 'offline', lastSeen: seen }
+                    : { userId: userId.toString(), senderRole: 'customer', state: 'offline', lastSeen: seen },
             });
         }
     } catch (_) { /* best-effort */ }
 }
 
-// Read helpers — used by the connect snapshot ('ready'.supportOnline) and the offline-notify
-// gate (chatNotify). Async (they may hit Redis); defensive (false/null on store error).
+// Reads (TTL-pruned, so a crashed instance's connections never read as online).
 async function isOnline(userId) {
-    try {
-        return (await readCount(KEY.user(userId), () => (streamCounts.get(userId) || 0))) > 0;
-    } catch (_) { return false; }
+    try { return (await freshCount('user', userId, nowMs())) > 0; } catch (_) { return false; }
 }
-
+async function isSupportOnline() {
+    try { return (await freshCount('agent', null, nowMs())) > 0; } catch (_) { return false; }
+}
 async function getLastSeen(userId) {
     try {
         const client = getClient();
         if (client) return (await client.get(KEY.lastSeen(userId))) || null;
-        const d = lastSeenMem.get(userId);
-        return d ? d.toISOString() : null;
+        return lastSeenMem.get(userId) || null;
     } catch (_) { return null; }
-}
-
-async function isSupportOnline() {
-    try {
-        return (await readCount(KEY.agents, () => supportAgentsMem)) > 0;
-    } catch (_) { return false; }
 }
 
 module.exports = {
     onConnect,
+    heartbeat,
     onDisconnect,
     isOnline,
     getLastSeen,
     isSupportOnline,
+    PRESENCE_TTL_MS,
 };

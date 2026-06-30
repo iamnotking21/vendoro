@@ -111,6 +111,15 @@ export const aggregateReactions = (reactions, viewerRole) => {
     return order.map((e) => map.get(e));
 };
 
+// P3 link preview — the first http(s) URL in a message body (or null). Trailing sentence
+// punctuation is trimmed so "see https://x.com." yields "https://x.com".
+export const extractFirstUrl = (text) => {
+    if (!text) return null;
+    const m = String(text).match(/https?:\/\/[^\s<>"']+/i);
+    if (!m) return null;
+    return m[0].replace(/[.,;:!?)\]]+$/, '');
+};
+
 // FROZEN report reason enum (schema §1 / api §3.8). Do NOT extend client-side.
 export const REPORT_REASONS = [
     { value: 'spam', label: 'Spam' },

@@ -7,6 +7,7 @@ const {
     chatReportLimiter,
     chatUploadLimiter,
     chatAttachmentServeLimiter,
+    chatLinkPreviewLimiter,
 } = require('../middlewares/rateLimit');
 const { UPLOAD_MAX_BYTES } = require('../utils/chatAttachmentValidation');
 
@@ -21,6 +22,7 @@ const {
     typing,
     reportConversation,
     reactToMessage,
+    getLinkPreview,
     editMessage,
     deleteMessage,
     searchMessages,
@@ -111,6 +113,12 @@ router.route('/chat/conversations/:id/messages/:messageId/reactions')
 
 router.route('/chat/conversations/:id/messages/:messageId/forward')
     .post(isAuthenticatedUser, chatSendLimiter, forwardMessage);       // P2-C forward (it is a send → 429 backstop)
+
+// ---- Link preview (P3) — SSRF-guarded; shared handler, both scopes (any authed user).
+router.route('/chat/link-preview')
+    .get(isAuthenticatedUser, chatLinkPreviewLimiter, getLinkPreview);
+router.route('/admin/chat/link-preview')
+    .get(isAuthenticatedUser, authorizeRoles('admin'), chatLinkPreviewLimiter, getLinkPreview);
 
 // ---- Customer attachments (§P1-A) — literal collection route before the :id serve route.
 // Parser sits AFTER auth + limiter so unauthenticated/throttled requests never buffer a byte.

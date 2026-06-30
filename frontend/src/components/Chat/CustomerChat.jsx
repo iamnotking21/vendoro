@@ -33,6 +33,7 @@ import {
     deleteMessageForEveryone,
     forwardMessage,
     searchMessages,
+    fetchLinkPreview,
     markRead,
     sendTyping,
     setActiveConversation,
@@ -332,6 +333,7 @@ const CustomerChat = () => {
                                     onReply={(m) => setReplyingTo(m)}
                                     onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
                                     onForward={(m) => setForwardMsg(m)}
+                                    onLinkPreview={(u) => dispatch(fetchLinkPreview(u, SCOPE))}
                                     onEdit={(m, body) => dispatch(editMessage(activeId, m.id, body, SCOPE)).catch(() => {})}
                                     onDelete={(m) => {
                                         // eslint-disable-next-line no-alert

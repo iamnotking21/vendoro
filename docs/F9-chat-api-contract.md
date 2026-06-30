@@ -205,6 +205,7 @@ Add two limiters to `backend/middlewares/rateLimit.js` via the existing `makeLim
 | `chatReportLimiter` | §3.8, §4.8 report | 15 min / `RATE_LIMIT_CHAT_REPORT_MAX` (default 10) | `rl:chatreport:` |
 | `chatUploadLimiter` | §P1-A.1 upload (customer + admin) | 1 min / `RATE_LIMIT_CHAT_UPLOAD_MAX` (default 20) | `rl:chatupload:` |
 | `chatAttachmentServeLimiter` | §P1-A.6 serve (customer + admin) | 1 min / `RATE_LIMIT_CHAT_SERVE_MAX` (default 120) | `rl:chatserve:` |
+| `chatLinkPreviewLimiter` | §P3 link preview (customer + admin) | 1 min / `RATE_LIMIT_CHAT_LINKPREVIEW_MAX` (default 30) | `rl:chatlinkprev:` |
 
 The global limiter already covers the whole `/api/v1` surface; these are the per-action backstops. The typing endpoint additionally collapses to ~1 publish / 2–3s per `(user,conversation)` independent of the limiter (realtime R9: the typing POST needs the same flood protection as send because it bypasses persistence).
 
@@ -657,12 +658,22 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
   zip/OOXML. New attachment `type:'audio'` (enums) + a 25 MB class cap (`CHAT_ATTACH_AUDIO_MAX_BYTES`).
   Served **inline** (`<audio>` element). Send type-derivation: all-audio → `type:'audio'`. Frontend:
   MediaRecorder voice capture in the composer + an `<audio>` player.
-- **Multi-instance presence** (no contract change): `presenceTracker` counters now live in a SHARED
-  Redis store when `REDIS_URL` is set (`presence:user:<id>`, `presence:support:agents`, `presence:
-  lastseen:<id>`). Online/offline transition frames key off the **atomic INCR/DECR return value**, so
-  exactly one instance publishes regardless of which instance the socket lands on; with no Redis the
-  same logic runs in-memory (single-instance). The frame shapes (§2.4) are unchanged. Known caveat: a
-  process that dies without firing onDisconnect leaks its counters — heartbeat-TTL hardening is a follow-up.
+- **Multi-instance presence** (no contract change): `presenceTracker` tracks each open chat stream as a
+  distinct CONNECTION with a freshness timestamp in a SHARED Redis sorted set when `REDIS_URL` is set
+  (`presence:user:<id>`, `presence:support:agents`; member=connId, score=last-heartbeat ms). A user is
+  online iff ≥1 connection heartbeated within `CHAT_PRESENCE_TTL_MS` (default 60s); streamController
+  refreshes every ~20s and prunes stale members on every read/connect/disconnect. This is **crash-safe**:
+  a dead instance's connections EXPIRE instead of leaking a permanently-"online" user (the prior INCR/DECR
+  caveat is closed). With no Redis the same freshness logic runs in-memory. Frame shapes (§2.4) unchanged;
+  transition frames are best-effort (the read path is authoritative + TTL-pruned).
+
+- **Link preview** — `GET /{,admin/}chat/link-preview?url=` → `200 { preview: {url,title,description,image,siteName} | null }`.
+  400 only on a missing/oversized/non-http(s) url; a blocked or unreachable url returns `preview:null`
+  (NO oracle — blocked and failed are indistinguishable, so the endpoint can't port-scan the internal
+  network). **SSRF guard** (utils/linkPreview.js): http/https only; a custom DNS lookup REJECTS any
+  hostname resolving to a private/reserved IP (and defeats DNS-rebinding by rejecting if ANY resolved
+  address is private); redirects followed manually with EACH hop re-validated; hard timeout + 512 KB body
+  cap; results cached (TTL). `chatLinkPreviewLimiter` 30/min on top.
 
 ## §P1-B — Offline notifications (no new route)
 - Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
