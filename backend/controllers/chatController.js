@@ -5,7 +5,7 @@ const ChatReport = require('../models/ChatReport');
 const ChatAttachment = require('../models/ChatAttachment');
 const asyncErrorHandler = require('../middlewares/asyncErrorHandler');
 const ErrorHandler = require('../utils/errorHandler');
-const { publishMessage, publishReceipt, publishTyping } = require('../realtime/chatEvents');
+const { publishMessage, publishMessageUpdate, publishReceipt, publishTyping } = require('../realtime/chatEvents');
 const { notifyOnNewMessage } = require('../utils/chatNotify');
 const store = require('../config/chatAttachmentStore');
 const {
@@ -45,6 +45,9 @@ const REPLY_PREVIEW_LEN = 160;    // P1-C quote-reply denormalized body-snippet 
 
 const CONV_STATUSES = ['open', 'closed'];
 const REPORT_REASONS = ['spam', 'abuse', 'harassment', 'other'];
+// P2 reactions allowlist (the common six). A reaction is a constrained signal, NOT free
+// text — anything off this list is a 400 (keeps the embedded array tidy and storage-safe).
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 const MSG_DEFAULT_LIMIT = 30;     // message history (api §2)
 const MSG_MAX_LIMIT = 50;
@@ -290,6 +293,55 @@ async function resolveReplyTo(replyToId, conversationId) {
             body: (target.body || '').slice(0, REPLY_PREVIEW_LEN),
         },
     };
+}
+
+// P2 — toggle the caller's reaction on a message (ONE reaction per party). Same-party
+// logic: the same emoji again removes it (toggle off); a different emoji replaces it; none
+// adds. The pull-then-push pair targets ONLY this party's array element ($pull by role+user,
+// null-user matching the shared-support element), so concurrent reactions from the two
+// parties never clobber each other — no whole-document save. `userId` is the customer id or
+// null (shared support). Re-fetches and publishes a `message_update` (NOT a list bump).
+async function applyReaction(conversation, message, role, userId, emoji) {
+    const sameParty = (r) => r.role === role && String(r.user || '') === String(userId || '');
+    const existing = (message.reactions || []).find(sameParty);
+    const toggleOff = existing && existing.emoji === emoji;
+
+    await Message.updateOne({ _id: message._id }, { $pull: { reactions: { role, user: userId } } });
+    if (!toggleOff) {
+        await Message.updateOne(
+            { _id: message._id },
+            { $push: { reactions: { role, user: userId, emoji, at: new Date() } } },
+        );
+    }
+
+    const fresh = await Message.findById(message._id);
+    publishMessageUpdate(conversation, fresh); // post-commit live update (no list/unread bump)
+    return fresh;
+}
+
+// Shared §reactions handler for the customer + admin endpoints. Precedence: 400 (bad emoji)
+// -> 404 (conversation/message not found, no-leak) -> apply. `scopeAdmin` switches the
+// conversation lookup (owner-scoped vs any) and the reactor identity (customer id vs null).
+async function reactionEndpoint(req, res, next, { role, scopeAdmin }) {
+    const emoji = str(req.body.emoji);
+    if (!REACTION_EMOJIS.includes(emoji)) {
+        return next(new ErrorHandler('Invalid reaction', 400));
+    }
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.messageId)) {
+        return next(new ErrorHandler('Message not found', 404));
+    }
+    const conversation = scopeAdmin
+        ? await Conversation.findById(req.params.id)
+        : await Conversation.findOne({ _id: req.params.id, customer: req.user._id });
+    if (!conversation) {
+        return next(new ErrorHandler('Message not found', 404)); // no-leak (hide the conversation too)
+    }
+    const message = await Message.findOne({ _id: req.params.messageId, conversation: conversation._id });
+    if (!message) {
+        return next(new ErrorHandler('Message not found', 404));
+    }
+    const fresh = await applyReaction(conversation, message, role, scopeAdmin ? null : req.user._id, emoji);
+    res.status(200).json({ success: true, message: fresh.serialize() });
 }
 
 // Validate the report body shared by §3.8 / §4.8. Returns { reason, details } or throws.
@@ -660,6 +712,10 @@ exports.reportConversation = asyncErrorHandler(async (req, res, next) => {
     res.status(201).json({ success: true });
 });
 
+// POST /api/v1/chat/conversations/:id/messages/:messageId/reactions — toggle my reaction. P2
+exports.reactToMessage = asyncErrorHandler((req, res, next) =>
+    reactionEndpoint(req, res, next, { role: 'customer', scopeAdmin: false }));
+
 // PATCH /api/v1/chat/conversations/:id/state — per-user pin / archive / mute (P1-D).
 // Owner-scoped (404 no-leak). Each flag is applied atomically to the viewer's slot:
 // pinnedFor/archivedFor are per-user id arrays ($addToSet/$pull); mute is the customer
@@ -942,6 +998,10 @@ exports.adminSendMessage = asyncErrorHandler(async (req, res, next) => {
 
     res.status(201).json({ success: true, message: message.serialize() });
 });
+
+// POST /api/v1/admin/chat/conversations/:id/messages/:messageId/reactions — toggle. P2
+exports.adminReactToMessage = asyncErrorHandler((req, res, next) =>
+    reactionEndpoint(req, res, next, { role: 'support', scopeAdmin: true }));
 
 // POST /api/v1/admin/chat/attachments — support (admin) uploads one attachment. §P1-A.1
 exports.adminUploadAttachment = asyncErrorHandler(async (req, res, next) => {

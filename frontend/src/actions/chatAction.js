@@ -37,6 +37,7 @@ import {
     CHAT_STATE_SUCCESS,
     CHAT_REMOVE_CONVERSATION,
     CHAT_LIVE_MESSAGE,
+    CHAT_LIVE_MESSAGE_UPDATE,
     CHAT_LIVE_RECEIPT,
     CHAT_LIVE_TYPING,
     CHAT_LIVE_PRESENCE,
@@ -430,6 +431,25 @@ export const deleteConversation = (id, scope = 'customer') => async (dispatch) =
     }
 };
 
+// --- P2 reactions: toggle my reaction on a message --------------------------
+// One reaction per party: same emoji again removes it, a different one replaces it. The
+// server returns the updated message; we merge it IN PLACE (CHAT_LIVE_MESSAGE_UPDATE) so the
+// bubble re-renders without touching the conversation list / unread (a reaction is not new
+// activity). The peer receives the same update live via the `message_update` SSE frame.
+export const toggleReaction = (conversationId, messageId, emoji, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.post(
+            `${base(scope)}/conversations/${conversationId}/messages/${messageId}/reactions`,
+            { emoji },
+        );
+        dispatch({ type: CHAT_LIVE_MESSAGE_UPDATE, payload: { message: data.message } });
+        return data.message;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) }); // shared error surface
+        throw error;
+    }
+};
+
 export const clearChatErrors = () => (dispatch) => dispatch({ type: CLEAR_CHAT_ERRORS });
 
 /* ----------------------------------------------------------------------------
@@ -440,6 +460,11 @@ export const clearChatErrors = () => (dispatch) => dispatch({ type: CLEAR_CHAT_E
  * -------------------------------------------------------------------------- */
 export const chatLiveMessage = (message, viewerRole) => (dispatch) =>
     dispatch({ type: CHAT_LIVE_MESSAGE, payload: { message, viewerRole } });
+
+// `message_update` frame (P2): an existing message changed in place (reactions/edit/delete).
+// Merged by id into the open thread; never bumps the list or unread.
+export const chatLiveMessageUpdate = (message) => (dispatch) =>
+    dispatch({ type: CHAT_LIVE_MESSAGE_UPDATE, payload: { message } });
 
 // frame = { conversationId, messageId, status }  (status ∈ delivered|read)
 export const chatLiveReceipt = (frame, viewerRole) => (dispatch) =>

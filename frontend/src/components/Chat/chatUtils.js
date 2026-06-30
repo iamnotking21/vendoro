@@ -84,6 +84,28 @@ export const CHAT_EMOJIS = [
     '📦', '🚚', '🛒', '💳', '🧾', '📷', '📎', '⏰',
 ];
 
+// P2 reactions allowlist — MUST match the backend REACTION_EMOJIS (api: a reaction is a
+// constrained signal, not free text). The quick-react picker offers exactly these.
+export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+// Aggregate a message's flat reactions[] into render chips: one per distinct emoji with a
+// count and whether the viewer's party reacted with it (drives the "active" chip styling
+// and lets a click toggle the viewer's own reaction). `viewerRole` is 'customer'|'support'.
+export const aggregateReactions = (reactions, viewerRole) => {
+    const order = [];
+    const map = new Map();
+    for (const r of reactions || []) {
+        if (!map.has(r.emoji)) {
+            map.set(r.emoji, { emoji: r.emoji, count: 0, mine: false });
+            order.push(r.emoji);
+        }
+        const agg = map.get(r.emoji);
+        agg.count += 1;
+        if (r.role === viewerRole) agg.mine = true;
+    }
+    return order.map((e) => map.get(e));
+};
+
 // FROZEN report reason enum (schema §1 / api §3.8). Do NOT extend client-side.
 export const REPORT_REASONS = [
     { value: 'spam', label: 'Spam' },

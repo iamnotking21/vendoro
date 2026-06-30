@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import ReplyIcon from '@mui/icons-material/Reply';
+import AddReactionOutlinedIcon from '@mui/icons-material/AddReactionOutlined';
 import DeliveryTicks from './DeliveryTicks';
 import MessageAttachments from './MessageAttachments';
-import { fmtClock, replyQuoteText, replyQuoteAuthor } from './chatUtils';
+import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateReactions } from './chatUtils';
 
 // One chat bubble. Alignment is driven by `mine` (computed by the thread from
 // message.senderRole === viewerRole), matching the legacy MyChats bubble look:
@@ -12,8 +14,9 @@ import { fmtClock, replyQuoteText, replyQuoteAuthor } from './chatUtils';
 // (image thumbnails / file download chips). An attachment-only message has an
 // empty body, so the colored text bubble is omitted entirely — no empty bubble —
 // while the meta row (sender · time · ticks) is preserved.
-const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRetry, onDiscard, onReply }) => {
-    const { body, type, status, pending, failed, createdAt, attachments, replyPreview } = message;
+const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRetry, onDiscard, onReply, onReact }) => {
+    const { body, type, status, pending, failed, createdAt, attachments, replyPreview, reactions } = message;
+    const [reactOpen, setReactOpen] = useState(false);
 
     // System notes (type:'system') render centered + muted, never as a party bubble.
     if (type === 'system') {
@@ -29,9 +32,16 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     const hasBody = !!body;
     const hasReply = !!(replyPreview && replyPreview.senderRole);
-    // Reply is offered only on a real, settled message (not an in-flight optimistic row
-    // or a failed send — neither has a server id to quote).
+    // Reply / react are offered only on a real, settled message (not an in-flight optimistic
+    // row or a failed send — neither has a server id to act on).
     const canReply = !!onReply && !pending && !failed;
+    const canReact = !!onReact && !pending && !failed;
+    const reactionChips = aggregateReactions(reactions, viewerRole);
+
+    const react = (emoji) => {
+        setReactOpen(false);
+        onReact?.(message, emoji);
+    };
 
     return (
         <div className={`flex flex-col max-w-[82%] gap-1.5 ${mine ? 'self-end items-end' : 'self-start items-start'} group`}>
@@ -93,7 +103,64 @@ const MessageBubble = ({ message, mine, peerLabel = 'Support', viewerRole, onRet
                         <span>Reply</span>
                     </button>
                 )}
+                {canReact && (
+                    <span className="relative inline-flex">
+                        <button
+                            type="button"
+                            onClick={() => setReactOpen((o) => !o)}
+                            aria-label="Add reaction"
+                            aria-haspopup="true"
+                            aria-expanded={reactOpen}
+                            className="inline-flex items-center text-ink-muted hover:text-brand-600 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 rounded"
+                        >
+                            <AddReactionOutlinedIcon sx={{ fontSize: 14 }} aria-hidden="true" />
+                        </button>
+                        {reactOpen && (
+                            <span
+                                role="menu"
+                                aria-label="React"
+                                className={`absolute bottom-5 z-10 flex gap-0.5 p-1 bg-surface border border-surface-border rounded-full shadow-card ${mine ? 'right-0' : 'left-0'}`}
+                            >
+                                {REACTION_EMOJIS.map((emoji) => (
+                                    <button
+                                        key={emoji}
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => react(emoji)}
+                                        aria-label={`React ${emoji}`}
+                                        className="h-6 w-6 flex items-center justify-center text-base rounded-full hover:bg-surface-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-brand-400"
+                                    >
+                                        {emoji}
+                                    </button>
+                                ))}
+                            </span>
+                        )}
+                    </span>
+                )}
             </span>
+
+            {reactionChips.length > 0 && (
+                <div className={`flex flex-wrap gap-1 ${mine ? 'justify-end' : 'justify-start'}`}>
+                    {reactionChips.map((chip) => (
+                        <button
+                            key={chip.emoji}
+                            type="button"
+                            onClick={() => onReact?.(message, chip.emoji)}
+                            disabled={!onReact}
+                            aria-pressed={chip.mine}
+                            aria-label={`${chip.emoji} ${chip.count}${chip.mine ? ', your reaction' : ''}`}
+                            className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] border transition-colors ${
+                                chip.mine
+                                    ? 'bg-brand-50 border-brand-300 text-brand-700'
+                                    : 'bg-surface-muted border-surface-border text-ink-soft hover:bg-surface'
+                            } ${onReact ? '' : 'cursor-default'}`}
+                        >
+                            <span aria-hidden="true">{chip.emoji}</span>
+                            <span>{chip.count}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
 
             {failed && (
                 <div className="flex items-center gap-2 px-1 text-[11px]">

@@ -26,6 +26,7 @@ import {
     uploadAttachment,
     retryMessage,
     discardMessage,
+    toggleReaction,
     markRead,
     sendTyping,
     setActiveConversation,
@@ -314,6 +315,7 @@ const CustomerChat = () => {
                                     onRetry={(m) => dispatch(retryMessage(activeId, m.id, m.body, SCOPE, m.attachments, m.replyTo ? { replyTo: m.replyTo, replyPreview: m.replyPreview } : {}))}
                                     onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
                                     onReply={(m) => setReplyingTo(m)}
+                                    onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
                                     header={threadHeader}
                                     footer={threadFooter}
                                 />

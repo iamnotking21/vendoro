@@ -25,6 +25,7 @@ const MessageThread = ({
     onRetry,
     onDiscard,
     onReply,
+    onReact,
     header = null,
     footer = null,
 }) => {
@@ -150,6 +151,7 @@ const MessageThread = ({
                             onRetry={() => onRetry?.(m)}
                             onDiscard={() => onDiscard?.(m)}
                             onReply={onReply ? () => onReply(m) : undefined}
+                            onReact={onReact}
                         />
                     ))
                 )}

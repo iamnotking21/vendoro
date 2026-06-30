@@ -583,6 +583,21 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
 - List default HIDES archived + deleted-for-me threads; `?archived=true` returns ONLY archived.
   **delete-for-me is SOFT** — the transcript row is retained as an audit record, never hard-deleted.
 
+## §P2-B — Message reactions (additive)
+| # | Method | Path | Body | Success | Codes |
+|---|--------|------|------|---------|-------|
+| P2-B.1 | POST | `/chat/conversations/:id/messages/:messageId/reactions` | `{ emoji }` | 200 `{message}` | 400 (emoji not allowlisted) · 404 (no-leak) · 429 · 401 |
+| P2-B.2 | POST | `/admin/chat/conversations/:id/messages/:messageId/reactions` | `{ emoji }` | 200 `{message}` | 400 · 404 · 429 · 401 · 403 |
+
+- **One reaction per party** (`reactions[]` was reserved): same emoji again removes it (toggle off);
+  a different emoji replaces it. Shared support reacts as `{ role:'support', user:null }`.
+- `emoji` must be in the allowlist `['👍','❤️','😂','😮','😢','🙏']` (matches FE `REACTION_EMOJIS`) — else 400.
+- Persisted via atomic `$pull`-then-`$push` on the matched party element (no whole-doc save); the
+  `chatSendLimiter` 429 backstop applies. Broadcasts a **`message_update`** SSE frame (distinct from
+  `message`) carrying the full `Message.serialize()` — clients merge it into the open thread by id
+  and DO NOT bump the conversation list / unread (a reaction is not new activity). This frame is the
+  reusable channel for edit / delete-for-everyone (P2-B remainder).
+
 ## §P1-B — Offline notifications (no new route)
 - Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
   email the customer IFF OFFLINE (`presenceTracker.isOnline` false) AND not muted (P1-D) AND a

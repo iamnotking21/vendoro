@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { ticketLiveUpdate } from '../actions/supportAction';
 import {
     chatLiveMessage,
+    chatLiveMessageUpdate,
     chatLiveReceipt,
     chatLiveTyping,
     chatLivePresence,
@@ -86,6 +87,13 @@ export default function useChatStream() {
                 retry = 0;
                 const data = parse(e);
                 if (data) dispatch(chatLiveMessage(data, viewerRole));
+            });
+
+            // (2a′) Message update (P2) — an existing message changed (reactions/edit/delete).
+            es.addEventListener('message_update', (e) => {
+                retry = 0;
+                const data = parse(e);
+                if (data) dispatch(chatLiveMessageUpdate(data));
             });
 
             // (2b) Receipt watermark — flip our own sent messages' tick.

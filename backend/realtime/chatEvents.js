@@ -44,6 +44,17 @@ function publishMessage(conversation, message) {
     publish(SUPPORT_INBOX, { event: 'message', data });
 }
 
+// P2 — an EXISTING message changed in place (reactions now; edit / delete-for-everyone
+// later). Emits a DISTINCT `message_update` frame (NOT `message`) to both party channels
+// carrying the full Message.serialize() shape. The client merges it into the open thread by
+// id and does NOT bump the conversation list / unread (a reaction is not new activity) —
+// that separation is exactly why this is its own event and not a `message` re-publish.
+function publishMessageUpdate(conversation, message) {
+    const data = message.serialize();
+    publish(`user:${conversation.customer.toString()}`, { event: 'message_update', data });
+    publish(SUPPORT_INBOX, { event: 'message_update', data });
+}
+
 // §3.6 / §4.5 mark-read — a single read watermark frame to the SENDER's channel (the
 // OTHER party from the actor who marked read). `messageId` is the actor's
 // lastReadMessageId watermark — the SAME value the REST response returns (realtime R4).
@@ -117,6 +128,7 @@ function publishTyping(conversation, { senderRole, isTyping }) {
 
 module.exports = {
     publishMessage,
+    publishMessageUpdate,
     publishReceipt,
     publishTyping,
 };

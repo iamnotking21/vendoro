@@ -20,6 +20,7 @@ const {
     markRead,
     typing,
     reportConversation,
+    reactToMessage,
     setConversationState,
     deleteConversation,
     uploadAttachment,
@@ -33,6 +34,7 @@ const {
     adminTyping,
     adminUpdateConversation,
     adminReportConversation,
+    adminReactToMessage,
     adminUploadAttachment,
 } = require('../controllers/chatController');
 
@@ -87,6 +89,9 @@ router.route('/chat/conversations/:id/typing')
 router.route('/chat/conversations/:id/report')
     .post(isAuthenticatedUser, chatReportLimiter, reportConversation); // §3.8 report -> ChatReport (429 backstop)
 
+router.route('/chat/conversations/:id/messages/:messageId/reactions')
+    .post(isAuthenticatedUser, chatSendLimiter, reactToMessage);       // P2 toggle reaction (429 backstop)
+
 // ---- Customer attachments (§P1-A) — literal collection route before the :id serve route.
 // Parser sits AFTER auth + limiter so unauthenticated/throttled requests never buffer a byte.
 router.route('/chat/attachments')
@@ -115,6 +120,9 @@ router.route('/admin/chat/conversations/:id/typing')
 
 router.route('/admin/chat/conversations/:id/report')
     .post(isAuthenticatedUser, authorizeRoles('admin'), chatReportLimiter, adminReportConversation); // §4.8 report (429 backstop)
+
+router.route('/admin/chat/conversations/:id/messages/:messageId/reactions')
+    .post(isAuthenticatedUser, authorizeRoles('admin'), chatSendLimiter, adminReactToMessage); // P2 toggle reaction
 
 // ---- Admin attachments (§P1-A.1b) — parser AFTER auth + role gate + limiter --------------
 router.route('/admin/chat/attachments')

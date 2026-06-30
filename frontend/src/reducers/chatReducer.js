@@ -36,6 +36,7 @@ import {
     CHAT_STATE_SUCCESS,
     CHAT_REMOVE_CONVERSATION,
     CHAT_LIVE_MESSAGE,
+    CHAT_LIVE_MESSAGE_UPDATE,
     CHAT_LIVE_RECEIPT,
     CHAT_LIVE_TYPING,
     CHAT_LIVE_PRESENCE,
@@ -562,6 +563,23 @@ export const chatReducer = (state = initialState, { type, payload }) => {
                     // only count toward unread once (a reconnect-duplicated frame is a no-op)
                     countUnread: !alreadyHave,
                 }),
+            };
+        }
+
+        // --- live: message_update frame (P2 reactions/edit/delete) ---------
+        // An EXISTING message changed in place. Merge by id into its bucket ONLY (never a
+        // list bump / unread — a reaction is not new activity). If the message or bucket
+        // isn't loaded, it's a no-op (a later history load self-heals).
+        case CHAT_LIVE_MESSAGE_UPDATE: {
+            const msg = payload.message;
+            const bucket = state.messagesByConv[msg.conversation];
+            if (!bucket || !bucket.items.some((m) => m.id === msg.id)) return state;
+            return {
+                ...state,
+                messagesByConv: withBucket(state, msg.conversation, (b) => ({
+                    ...b,
+                    items: b.items.map((m) => (m.id === msg.id ? mergeMessageFields(m, msg) : m)),
+                })),
             };
         }
 

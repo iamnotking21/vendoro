@@ -342,3 +342,8 @@ All M1–M5 read shapes are covered by the **existing** Conversation/Message ind
   window under concurrent send/read.
 - **P1-B offline notify:** no schema change. Reads `participant.notificationsMuted` (P1-D) + ephemeral
   presence to gate a best-effort, post-commit email.
+- **P2-B reactions:** `Message.reactions[]` (reserved) is now WRITTEN — one entry per party
+  (`{ role, user|null, emoji, at }`), bounded by participant count. Toggle via atomic `$pull`/`$push`
+  on the matched party element (no whole-doc save), so the two parties never clobber each other.
+  A new `message_update` realtime frame carries the re-serialized message (in-place, no list bump) —
+  the reusable channel for the rest of P2-B (edit / delete-for-everyone, with audit retention).

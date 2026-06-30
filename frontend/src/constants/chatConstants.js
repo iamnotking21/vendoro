@@ -66,6 +66,7 @@ export const CHAT_REPORT_FAIL = "CHAT_REPORT_FAIL";
 
 // --- Live SSE frames (dispatched from useChatStream) ------------------------
 export const CHAT_LIVE_MESSAGE = "CHAT_LIVE_MESSAGE";   // `message`  frame
+export const CHAT_LIVE_MESSAGE_UPDATE = "CHAT_LIVE_MESSAGE_UPDATE"; // `message_update` frame (P2 reactions/edit/delete) — in-place, no list bump
 export const CHAT_LIVE_RECEIPT = "CHAT_LIVE_RECEIPT";   // `receipt`  frame
 export const CHAT_LIVE_TYPING = "CHAT_LIVE_TYPING";     // `typing`   frame
 export const CHAT_LIVE_PRESENCE = "CHAT_LIVE_PRESENCE"; // `presence` frame (+ ready snapshot)

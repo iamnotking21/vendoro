@@ -179,6 +179,7 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
         else if (frame.event === 'notification') stream.send('notification', frame.data);
         else if (frame.event === 'chat') stream.send('chat', frame.data); // legacy My Chats (SupportTicket)
         else if (frame.event === 'message') stream.send('message', frame.data);   // F9
+        else if (frame.event === 'message_update') stream.send('message_update', frame.data); // F9 P2 (reactions/edit/delete)
         else if (frame.event === 'receipt') stream.send('receipt', frame.data);   // F9
         else if (frame.event === 'typing') stream.send('typing', frame.data);     // F9
         else if (frame.event === 'presence') stream.send('presence', frame.data); // F9

@@ -115,6 +115,70 @@ describe('M2 atomic unread/lastMessage counter writes', () => {
 });
 
 // ============================================================================
+// P2 — message reactions (toggle, one per party)
+// ============================================================================
+describe('P2 message reactions', () => {
+    const reactUrl = (convId, msgId) => `${base}/${convId}/messages/${msgId}/reactions`;
+    const adminReactUrl = (convId, msgId) => `${adminBase}/${convId}/messages/${msgId}/reactions`;
+
+    it('a customer can react, re-react (replace), and toggle off', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await supportMessage(conv, 'reply');
+
+        const add = await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ emoji: '👍' });
+        expect(add.status).toBe(200);
+        expect(add.body.message.reactions).toEqual([
+            expect.objectContaining({ role: 'customer', emoji: '👍' }),
+        ]);
+
+        // different emoji REPLACES (still one reaction for this party)
+        const replace = await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ emoji: '❤️' });
+        expect(replace.body.message.reactions.length).toBe(1);
+        expect(replace.body.message.reactions[0].emoji).toBe('❤️');
+
+        // same emoji again TOGGLES OFF
+        const off = await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ emoji: '❤️' });
+        expect(off.body.message.reactions).toEqual([]);
+    });
+
+    it('customer and support reactions are independent (one per party)', async () => {
+        const user = await createUser();
+        const admin = await createAdmin();
+        const conv = await makeConversation(user);
+        const m = await supportMessage(conv, 'reply');
+
+        await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ emoji: '👍' });
+        const res = await request(app).post(adminReactUrl(conv._id, m._id)).set('Cookie', cookieFor(admin)).send({ emoji: '😂' });
+
+        const roles = res.body.message.reactions.map((r) => r.role).sort();
+        expect(roles).toEqual(['customer', 'support']);
+        const support = res.body.message.reactions.find((r) => r.role === 'support');
+        expect(support.user).toBeNull(); // shared support identity
+    });
+
+    it('400 for an emoji outside the allowlist', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const m = await supportMessage(conv, 'reply');
+        const res = await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(user)).send({ emoji: '💩' });
+        expect(res.status).toBe(400);
+    });
+
+    it('404 (no-leak) for another customer’s conversation and for a missing message', async () => {
+        const owner = await createUser();
+        const other = await createUser();
+        const conv = await makeConversation(owner);
+        const m = await supportMessage(conv, 'reply');
+
+        const foreign = await request(app).post(reactUrl(conv._id, m._id)).set('Cookie', cookieFor(other)).send({ emoji: '👍' });
+        const missing = await request(app).post(reactUrl(conv._id, newId())).set('Cookie', cookieFor(owner)).send({ emoji: '👍' });
+        expect(foreign.status).toBe(404);
+        expect(missing.status).toBe(404);
+    });
+});
+
+// ============================================================================
 // P1-D — conversation management (pin / archive / mute / delete-for-me)
 // ============================================================================
 describe('P1-D conversation management', () => {
