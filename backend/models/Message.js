@@ -40,7 +40,7 @@ const attachmentSnapshotSchema = new mongoose.Schema({
         ref: 'ChatAttachment',
         required: true,
     },
-    type: { type: String, enum: ['image', 'file'], required: true },
+    type: { type: String, enum: ['image', 'video', 'file'], required: true },
     filename: { type: String, required: true, trim: true, maxlength: 255 },
     mimeType: { type: String, required: true },
     size: { type: Number, required: true, min: 0 },
@@ -105,7 +105,7 @@ const messageSchema = new mongoose.Schema({
     // bound attachments (api §P1-A.3 #4): all-image -> 'image', any non-image -> 'file'.
     type: {
         type: String,
-        enum: ['text', 'image', 'file', 'system'],
+        enum: ['text', 'image', 'video', 'file', 'system'],
         default: 'text',
     },
     body: {
@@ -155,6 +155,9 @@ const messageSchema = new mongoose.Schema({
     // edit); MVP never sets it. We deliberately do NOT keep an unbounded edit-history
     // array — only the marker timestamp.
     editedAt: { type: Date, default: null },
+    // P2-C — set when this message was created by forwarding another message's content
+    // (body + attachment snapshots) into a conversation. Display-only marker.
+    forwarded: { type: Boolean, default: false },
     // Soft delete. `deletedFor` = per-user "delete for me" (the history query excludes
     // any message whose deletedFor contains the viewer). `deletedForEveryone` +
     // `deletedAt` = Phase 2 retract. Bounded array (<= participant count).
@@ -222,6 +225,7 @@ messageSchema.methods.serialize = function () {
             attachments: [],
             reactions: [],
             editedAt: null,
+            forwarded: false,
             deletedForEveryone: true,
             deletedAt: this.deletedAt,
             createdAt: this.createdAt,
@@ -277,6 +281,7 @@ messageSchema.methods.serialize = function () {
             at: r.at,
         })),
         editedAt: this.editedAt,
+        forwarded: !!this.forwarded,
         deletedForEveryone: this.deletedForEveryone,
         createdAt: this.createdAt,
         updatedAt: this.updatedAt,

@@ -8,7 +8,7 @@ const {
     chatUploadLimiter,
     chatAttachmentServeLimiter,
 } = require('../middlewares/rateLimit');
-const { FILE_MAX_BYTES } = require('../utils/chatAttachmentValidation');
+const { UPLOAD_MAX_BYTES } = require('../utils/chatAttachmentValidation');
 
 const {
     // customer (owner-scoped)
@@ -24,6 +24,7 @@ const {
     editMessage,
     deleteMessage,
     searchMessages,
+    forwardMessage,
     setConversationState,
     deleteConversation,
     uploadAttachment,
@@ -41,6 +42,7 @@ const {
     adminEditMessage,
     adminDeleteMessage,
     adminSearchMessages,
+    adminForwardMessage,
     adminUploadAttachment,
 } = require('../controllers/chatController');
 
@@ -65,7 +67,7 @@ const router = express.Router();
 // two class caps (the 25MB file cap); the per-class split (10MB image / 25MB file) stays
 // in the post-parse enforceSizeCap. useTempFiles:false keeps bytes in req.files.file.data.
 const chatUploadParser = fileUpload({
-    limits: { fileSize: FILE_MAX_BYTES },
+    limits: { fileSize: UPLOAD_MAX_BYTES },
     abortOnLimit: false,
     useTempFiles: false,
 });
@@ -107,6 +109,9 @@ router.route('/chat/conversations/:id/messages/:messageId')
 router.route('/chat/conversations/:id/messages/:messageId/reactions')
     .post(isAuthenticatedUser, chatSendLimiter, reactToMessage);       // P2 toggle reaction (429 backstop)
 
+router.route('/chat/conversations/:id/messages/:messageId/forward')
+    .post(isAuthenticatedUser, chatSendLimiter, forwardMessage);       // P2-C forward (it is a send → 429 backstop)
+
 // ---- Customer attachments (§P1-A) — literal collection route before the :id serve route.
 // Parser sits AFTER auth + limiter so unauthenticated/throttled requests never buffer a byte.
 router.route('/chat/attachments')
@@ -145,6 +150,9 @@ router.route('/admin/chat/conversations/:id/messages/:messageId')
 
 router.route('/admin/chat/conversations/:id/messages/:messageId/reactions')
     .post(isAuthenticatedUser, authorizeRoles('admin'), chatSendLimiter, adminReactToMessage); // P2 toggle reaction
+
+router.route('/admin/chat/conversations/:id/messages/:messageId/forward')
+    .post(isAuthenticatedUser, authorizeRoles('admin'), chatSendLimiter, adminForwardMessage); // P2-C forward (same-customer)
 
 // ---- Admin attachments (§P1-A.1b) — parser AFTER auth + role gate + limiter --------------
 router.route('/admin/chat/attachments')

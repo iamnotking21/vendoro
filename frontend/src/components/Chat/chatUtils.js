@@ -42,6 +42,7 @@ export const previewText = (conv) => {
     // lastMessage.type (api §P1-A.3 #7) — surface a paperclip affordance instead.
     const type = lm?.type;
     if (type === 'image') return '📷 Photo';
+    if (type === 'video') return '🎥 Video';
     if (type === 'file') return '📎 Attachment';
     return 'No messages yet';
 };
@@ -146,6 +147,7 @@ export const fmtBytes = (bytes) => {
 // FROZEN allowlist (api §P1-A.5). The server is authoritative (magic-byte sniff);
 // these drive the file-picker `accept` filter + the optimistic image/file split.
 export const ATTACHMENT_IMAGE_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const ATTACHMENT_VIDEO_MIME = ['video/mp4', 'video/webm']; // P2-D
 export const ATTACHMENT_FILE_MIME = [
     'application/pdf',
     'application/msword', // .doc
@@ -156,12 +158,17 @@ export const ATTACHMENT_FILE_MIME = [
     'text/csv', // .csv
     'application/zip', // .zip
 ];
-export const ATTACHMENT_ALLOWED_MIME = [...ATTACHMENT_IMAGE_MIME, ...ATTACHMENT_FILE_MIME];
+export const ATTACHMENT_ALLOWED_MIME = [
+    ...ATTACHMENT_IMAGE_MIME,
+    ...ATTACHMENT_VIDEO_MIME,
+    ...ATTACHMENT_FILE_MIME,
+];
 
 // `accept` attribute for <input type="file"> — extensions (best cross-browser UX)
 // plus MIME types. Advisory only; a bypassed pick is caught server-side (415).
 export const ATTACHMENT_ACCEPT = [
     '.png', '.jpg', '.jpeg', '.webp', '.gif',
+    '.mp4', '.webm',
     '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.csv', '.zip',
     ...ATTACHMENT_ALLOWED_MIME,
 ].join(',');

@@ -12,6 +12,10 @@ const ErrorHandler = require('./errorHandler');
 // --- size caps (api §P1-A.5; env-overridable) --------------------------------------
 const IMAGE_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_IMAGE_MAX_BYTES, 10) || 10 * 1024 * 1024; // 10 MB
 const FILE_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_FILE_MAX_BYTES, 10) || 25 * 1024 * 1024;   // 25 MB
+const VIDEO_MAX_BYTES = parseInt(process.env.CHAT_ATTACH_VIDEO_MAX_BYTES, 10) || 50 * 1024 * 1024; // 50 MB (P2-D)
+// The route-level multipart parser ceiling (busboy fileSize) is the LARGEST class cap, so a
+// legitimately-large video isn't truncated before enforceSizeCap can apply the per-class cap.
+const UPLOAD_MAX_BYTES = Math.max(IMAGE_MAX_BYTES, FILE_MAX_BYTES, VIDEO_MAX_BYTES);
 
 // --- allowlist (api §P1-A.5) -------------------------------------------------------
 // Images are FULLY determined by magic bytes -> the declared header is ignored entirely.
@@ -56,6 +60,8 @@ const SIG = {
     ole: [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], // legacy office (CFB)
     riff: [0x52, 0x49, 0x46, 0x46],              // RIFF
     webp: [0x57, 0x45, 0x42, 0x50],              // WEBP (at offset 8)
+    ftyp: [0x66, 0x74, 0x79, 0x70],              // 'ftyp' (ISO-BMFF / MP4, at offset 4) — P2-D
+    ebml: [0x1a, 0x45, 0xdf, 0xa3],              // EBML header (WebM/Matroska) — P2-D
 };
 
 // Returns a coarse container token from the bytes, or null when nothing matches.
@@ -67,6 +73,9 @@ function detect(buf) {
     if (startsWith(buf, SIG.pdf)) return 'pdf';
     if (startsWith(buf, SIG.zipLocal) || startsWith(buf, SIG.zipEmpty) || startsWith(buf, SIG.zipSpan)) return 'zip';
     if (startsWith(buf, SIG.ole)) return 'ole';
+    // Video (P2-D): MP4/ISO-BMFF carries 'ftyp' at offset 4; WebM/Matroska starts with EBML.
+    if (startsWith(buf, SIG.ftyp, 4)) return 'mp4';
+    if (startsWith(buf, SIG.ebml)) return 'webm';
     return null;
 }
 
@@ -120,6 +129,13 @@ function validateUpload(buffer, declaredMime) {
     if (det === 'pdf') {
         return { type: 'file', mimeType: 'application/pdf' };
     }
+    // Video (P2-D) — authoritative from the bytes; declared header ignored.
+    if (det === 'mp4') {
+        return { type: 'video', mimeType: 'video/mp4' };
+    }
+    if (det === 'webm') {
+        return { type: 'video', mimeType: 'video/webm' };
+    }
     if (det === 'zip') {
         // Confirmed a zip container; trust the declared OOXML subtype iff allowlisted.
         const mimeType = ZIP_FAMILY.includes(declared) ? declared : 'application/zip';
@@ -153,7 +169,8 @@ function validateUpload(buffer, declaredMime) {
 
 // Per-class size cap (api §P1-A.5). Run AFTER validateUpload so the class is known.
 function enforceSizeCap(type, size) {
-    const cap = type === 'image' ? IMAGE_MAX_BYTES : FILE_MAX_BYTES;
+    // eslint-disable-next-line no-nested-ternary
+    const cap = type === 'image' ? IMAGE_MAX_BYTES : (type === 'video' ? VIDEO_MAX_BYTES : FILE_MAX_BYTES);
     if (size > cap) {
         throw new ErrorHandler('Attachment is too large', 413);
     }
@@ -206,4 +223,6 @@ module.exports = {
     imageSizeAvailable,
     IMAGE_MAX_BYTES,
     FILE_MAX_BYTES,
+    VIDEO_MAX_BYTES,
+    UPLOAD_MAX_BYTES,
 };

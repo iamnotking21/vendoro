@@ -7,8 +7,15 @@ import AttachFileIcon from '@mui/icons-material/AttachFile';
 import ReplyIcon from '@mui/icons-material/Reply';
 import CloseIcon from '@mui/icons-material/Close';
 import EmojiEmotionsOutlinedIcon from '@mui/icons-material/EmojiEmotionsOutlined';
+import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
 import AttachmentTray from './AttachmentTray';
+import CameraCapture from './CameraCapture';
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, replyQuoteText, CHAT_EMOJIS } from './chatUtils';
+
+// P2-D: the device camera is only offered where the API exists (https/localhost + a camera).
+// Evaluated at render (not module load) so it reflects the live environment.
+const isCameraSupported = () => typeof navigator !== 'undefined'
+    && !!navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
 
 // Message composer. Self-contained text + pending-attachment state; talks to its
 // surface via callbacks:
@@ -61,6 +68,7 @@ const ChatComposer = ({
     const [items, setItems] = useState([]); // pending uploads (see header note)
     const [trayError, setTrayError] = useState('');
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const [cameraOpen, setCameraOpen] = useState(false);
     const fileInputRef = useRef(null);
     const inputElRef = useRef(null);  // the underlying <textarea> (for emoji cursor insert)
     const emojiWrapRef = useRef(null); // popover + toggle wrapper (outside-click close)
@@ -113,6 +121,7 @@ const ChatComposer = ({
 
     const disabled = closed || sending;
     const showAttach = !!onUpload && !closed;
+    const showCamera = showAttach && isCameraSupported();
     const showEmoji = !closed;
     const doneAttachments = items.filter((i) => i.status === 'done').map((i) => i.attachment);
     const anyUploading = items.some((i) => i.status === 'uploading');
@@ -342,6 +351,18 @@ const ChatComposer = ({
                     </>
                 )}
 
+                {showCamera && (
+                    <button
+                        type="button"
+                        onClick={() => setCameraOpen(true)}
+                        disabled={disabled}
+                        className="h-10 w-10 shrink-0 flex items-center justify-center text-ink-soft hover:text-brand-600 hover:bg-surface-muted rounded-full transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                        aria-label="Take a photo"
+                    >
+                        <PhotoCameraOutlinedIcon sx={{ fontSize: 20 }} aria-hidden="true" />
+                    </button>
+                )}
+
                 {closed ? (
                     <div role="status" className="flex items-center gap-2 flex-1 min-w-0 px-1 py-2 text-sm text-ink-muted">
                         <LockOutlinedIcon sx={{ fontSize: 18 }} aria-hidden="true" />
@@ -380,6 +401,14 @@ const ChatComposer = ({
                     <SendIcon sx={{ fontSize: 18 }} aria-hidden="true" />
                 </button>
             </form>
+
+            {showCamera && (
+                <CameraCapture
+                    open={cameraOpen}
+                    onCapture={(file) => addFiles([file])}
+                    onClose={() => setCameraOpen(false)}
+                />
+            )}
         </div>
     );
 };

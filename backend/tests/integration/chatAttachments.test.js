@@ -47,6 +47,9 @@ const realPngBuffer = (w, h) => {
     return Buffer.concat([PNG_SIG, ihdr]);
 };
 const PDF_BUF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n', 'latin1');
+// Video fixtures (P2-D): MP4 carries 'ftyp' at offset 4; WebM starts with the EBML header.
+const MP4_BUF = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(16, 0)]);
+const WEBM_BUF = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(28, 0)]);
 // A file declared image/png whose bytes are really SVG (with an inline <script>) — the
 // stored-XSS spoof the magic-byte gate must reject with 415.
 const SVG_SPOOF = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8');
@@ -368,6 +371,49 @@ describe('§P1-A.6 GET /chat/attachments/:id — IDOR-gated stream', () => {
         const missing = await request(app).get(serveUrl(new mongoose.Types.ObjectId().toString())).set('Cookie', cookieFor(user));
         expect(malformed.status).toBe(404);
         expect(missing.status).toBe(404);
+    });
+});
+
+// ============================================================================
+// P2-D — video attachments (mp4 / webm)
+// ============================================================================
+describe('P2-D video attachments', () => {
+    it('accepts an mp4 by magic bytes → type:video, mimeType video/mp4', async () => {
+        const user = await createUser();
+        const res = await uploadCustomer(user, MP4_BUF, { filename: 'clip.mp4', contentType: 'video/mp4' });
+        expect(res.status).toBe(201);
+        expect(res.body.attachment.type).toBe('video');
+        expect(res.body.attachment.mimeType).toBe('video/mp4');
+    });
+
+    it('accepts a webm by EBML header → type:video, mimeType video/webm', async () => {
+        const user = await createUser();
+        const res = await uploadCustomer(user, WEBM_BUF, { filename: 'clip.webm', contentType: 'video/webm' });
+        expect(res.status).toBe(201);
+        expect(res.body.attachment.type).toBe('video');
+        expect(res.body.attachment.mimeType).toBe('video/webm');
+    });
+
+    it('serves a bound video inline with the validated video content-type', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const up = await uploadCustomer(user, MP4_BUF, { filename: 'clip.mp4', contentType: 'video/mp4' });
+        await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user)).send({ attachments: [up.body.attachment.id] });
+        const res = await request(app).get(`/api/v1/chat/attachments/${up.body.attachment.id}`).set('Cookie', cookieFor(user)).buffer(true);
+        expect(res.status).toBe(200);
+        expect(res.headers['content-type']).toBe('video/mp4');
+        expect(res.headers['content-disposition']).toBe('inline');
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+    });
+
+    it('a message of all-video attachments derives type:video', async () => {
+        const user = await createUser();
+        const conv = await makeConversation(user);
+        const up = await uploadCustomer(user, MP4_BUF, { filename: 'clip.mp4', contentType: 'video/mp4' });
+        const send = await request(app).post(`${base}/${conv._id}/messages`).set('Cookie', cookieFor(user)).send({ attachments: [up.body.attachment.id] });
+        expect(send.status).toBe(201);
+        expect(send.body.message.type).toBe('video');
+        expect(send.body.message.attachments[0].type).toBe('video');
     });
 });
 

@@ -55,6 +55,26 @@ describe('MessageBubble — edit', () => {
     });
 });
 
+describe('MessageBubble — forward', () => {
+    it('raises onForward for a settled message (own or peer)', () => {
+        const onForward = jest.fn();
+        const peer = msg({ senderRole: 'support', senderUser: null });
+        render(<MessageBubble message={peer} mine={false} viewerRole="customer" onForward={onForward} />);
+        fireEvent.click(screen.getByRole('button', { name: /forward message/i }));
+        expect(onForward).toHaveBeenCalledWith(peer);
+    });
+
+    it('renders a "Forwarded" marker on a forwarded message', () => {
+        render(<MessageBubble message={msg({ forwarded: true })} mine viewerRole="customer" />);
+        expect(screen.getByText(/forwarded/i)).toBeInTheDocument();
+    });
+
+    it('offers no forward on a pending row', () => {
+        render(<MessageBubble message={msg({ pending: true })} mine viewerRole="customer" onForward={jest.fn()} />);
+        expect(screen.queryByRole('button', { name: /forward message/i })).not.toBeInTheDocument();
+    });
+});
+
 describe('MessageBubble — delete', () => {
     it('raises onDelete for an own message', () => {
         const onDelete = jest.fn();

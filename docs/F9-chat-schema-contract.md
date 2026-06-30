@@ -357,3 +357,9 @@ All M1–M5 read shapes are covered by the **existing** Conversation/Message ind
 - **P2-A search:** new `Message` text index `{ body: 'text' }` (the one text index per collection,
   complementing the Conversation subject/last-message text index). In-conversation `$text` search,
   excluding deleted-for-me and retracted messages.
+- **P2-C forward:** new `Message.forwarded` flag (serialized). A forward copies `body` + attachment
+  SNAPSHOTS into the target as a new message; the `ChatAttachment` stays bound to its ORIGINAL message
+  (same-customer guard means the serve IDOR gate still authorizes the forwarded view).
+- **P2-D video:** attachment `type` enum gains `'video'` on `ChatAttachment`, the `Message.attachments[]`
+  snapshot, and `Message.type` (message-level). Validation adds mp4/webm magic-byte detection + a 50 MB
+  video class cap; the route parser ceiling is the largest class cap. Served inline. No new index.

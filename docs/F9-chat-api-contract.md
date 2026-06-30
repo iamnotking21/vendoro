@@ -623,6 +623,32 @@ ADDS fields/endpoints, so every change is NON-BREAKING.
   counterpart to the Conversation subject/last-message index). Owner-scoped (customer) or any (admin).
   Excludes the viewer's deleted-for-me and any retracted (`deletedForEveryone`) messages. Newest-first.
 
+## §P2-C — Forward messages (same-customer guard)
+| # | Method | Path | Body | Success | Codes |
+|---|--------|------|------|---------|-------|
+| forward | POST | `/{,admin/}chat/conversations/:id/messages/:messageId/forward` | `{ toConversationId }` | 201 `{message}` | 400 (bad id / deleted / nothing to forward) · 403 (target blocked, customer) · 404 (no-leak) · 409 (target closed) · 429 |
+
+- Copies the source message's `body` + attachment SNAPSHOTS into the TARGET as a new message
+  flagged `forwarded:true` (added to `Message.serialize()`). **PRIVACY GUARD:** source and target
+  must belong to the SAME customer (customer→own threads; admin→`target.customer === source.customer`)
+  — a mismatch is a no-leak 404. This makes cross-thread forwarding safe in a 1:1 model (e.g. forward
+  from a closed thread into the current one) without leaking one customer's content to another.
+- The forwarded attachment stays bound to its ORIGINAL message; the serve IDOR gate still authorizes it
+  because the same customer owns the original conversation. The forward is a SEND → bumps the target's
+  unread + lastMessage, publishes `message`, and runs the offline-notify hook.
+
+## §P2-D — Media (video sharing + player, image gallery, camera)
+- **Video** (`video/mp4`, `video/webm`): added to the upload allowlist with magic-byte sniff (MP4 `ftyp`
+  at offset 4; WebM EBML header). New attachment `type:'video'` (ChatAttachment + Message snapshot +
+  Message `type` enums), a 50 MB class cap (`CHAT_ATTACH_VIDEO_MAX_BYTES`), and the parser ceiling raised
+  to the largest class cap. Served **inline** (like images) so the `<video>` element streams it; nosniff
+  still applies. Send type-derivation: all-video → `type:'video'`.
+- **Image gallery / camera** are frontend-only (lightbox prev/next across a message's images; composer
+  camera capture via `getUserMedia` → the existing upload pipeline) — no contract change.
+- **Deferred:** inline **PDF preview** (PDF.js). Rationale: the serve endpoint forces `Content-Disposition:
+  attachment` for non-image/video files (XSS guard), and PDF.js is a heavy dependency — files keep their
+  clean download chip. Revisit if a sandboxed canvas preview is funded.
+
 ## §P1-B — Offline notifications (no new route)
 - Post-commit, best-effort `notifyOnNewMessage` after each send publish. `support→customer`:
   email the customer IFF OFFLINE (`presenceTracker.isOnline` false) AND not muted (P1-D) AND a

@@ -14,6 +14,7 @@ import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
 import ThreadSearch from './ThreadSearch';
+import ForwardDialog from './ForwardDialog';
 import PresenceIndicator from './PresenceIndicator';
 import { conversationTitle, buildReplyPreview } from './chatUtils';
 import {
@@ -30,6 +31,7 @@ import {
     toggleReaction,
     editMessage,
     deleteMessageForEveryone,
+    forwardMessage,
     searchMessages,
     markRead,
     sendTyping,
@@ -122,7 +124,11 @@ const CustomerChat = () => {
     // P1-C quote-reply: the message the composer is currently replying to (or null).
     // Surface-local UI state (draft-scoped) — cleared on send and on thread switch.
     const [replyingTo, setReplyingTo] = useState(null);
-    useEffect(() => { setReplyingTo(null); }, [activeId]);
+    const [forwardMsg, setForwardMsg] = useState(null); // P2-C message being forwarded
+    useEffect(() => { setReplyingTo(null); setForwardMsg(null); }, [activeId]);
+
+    // Forward targets: the customer's OTHER conversations (same customer by definition).
+    const forwardCandidates = conversations.filter((c) => (c.id || c._id) !== activeId);
 
     // A11y focus management (WCAG 2.4.3 Focus Order). Additive only — does not
     // change which conversation is shown or any dispatch:
@@ -325,6 +331,7 @@ const CustomerChat = () => {
                                     onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
                                     onReply={(m) => setReplyingTo(m)}
                                     onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
+                                    onForward={(m) => setForwardMsg(m)}
                                     onEdit={(m, body) => dispatch(editMessage(activeId, m.id, body, SCOPE)).catch(() => {})}
                                     onDelete={(m) => {
                                         // eslint-disable-next-line no-alert
@@ -346,6 +353,20 @@ const CustomerChat = () => {
                     </div>
                 </div>
             </main>
+
+            <ForwardDialog
+                open={!!forwardMsg}
+                conversations={forwardCandidates}
+                scope={SCOPE}
+                onForward={(toId) => {
+                    if (forwardMsg) {
+                        dispatch(forwardMessage(activeId, forwardMsg.id, toId, SCOPE))
+                            .then(() => enqueueSnackbar('Message forwarded', { variant: 'success' }))
+                            .catch(() => {});
+                    }
+                }}
+                onClose={() => setForwardMsg(null)}
+            />
         </>
     );
 };

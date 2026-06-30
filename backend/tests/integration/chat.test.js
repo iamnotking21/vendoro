@@ -115,6 +115,78 @@ describe('M2 atomic unread/lastMessage counter writes', () => {
 });
 
 // ============================================================================
+// P2-C — forward messages (same-customer guard)
+// ============================================================================
+describe('P2-C forward message', () => {
+    const fwdUrl = (c, m) => `${base}/${c}/messages/${m}/forward`;
+
+    it('a customer forwards a message from a closed thread into their open thread', async () => {
+        const user = await createUser();
+        const oldConv = await makeConversation(user, { status: 'closed' });
+        const newConv = await makeConversation(user); // open
+        const src = await supportMessage(oldConv, 'your coupon code is SAVE10');
+
+        const res = await request(app).post(fwdUrl(oldConv._id, src._id)).set('Cookie', cookieFor(user))
+            .send({ toConversationId: newConv._id.toString() });
+
+        expect(res.status).toBe(201);
+        expect(res.body.message.forwarded).toBe(true);
+        expect(res.body.message.body).toBe('your coupon code is SAVE10');
+        expect(res.body.message.conversation).toBe(newConv._id.toString());
+        // it landed as a real message in the target thread
+        expect(await Message.countDocuments({ conversation: newConv._id, forwarded: true })).toBe(1);
+    });
+
+    it('404 (no-leak) when forwarding into ANOTHER customer’s conversation', async () => {
+        const user = await createUser();
+        const stranger = await createUser();
+        const mine = await makeConversation(user);
+        const theirs = await makeConversation(stranger);
+        const src = await supportMessage(mine, 'hello');
+
+        const res = await request(app).post(fwdUrl(mine._id, src._id)).set('Cookie', cookieFor(user))
+            .send({ toConversationId: theirs._id.toString() });
+        expect(res.status).toBe(404);
+    });
+
+    it('admin forwards within ONE customer’s threads but 404s across customers', async () => {
+        const admin = await createAdmin();
+        const custA = await createUser();
+        const custB = await createUser();
+        const a1 = await makeConversation(custA, { status: 'closed' });
+        const a2 = await makeConversation(custA); // open
+        const b1 = await makeConversation(custB);
+        const src = await supportMessage(a1, 'note for A');
+
+        const ok = await request(app).post(`${adminBase}/${a1._id}/messages/${src._id}/forward`).set('Cookie', cookieFor(admin))
+            .send({ toConversationId: a2._id.toString() });
+        const leak = await request(app).post(`${adminBase}/${a1._id}/messages/${src._id}/forward`).set('Cookie', cookieFor(admin))
+            .send({ toConversationId: b1._id.toString() });
+        expect(ok.status).toBe(201);
+        expect(leak.status).toBe(404); // same-customer guard blocks cross-customer leak
+    });
+
+    it('400 when forwarding a deleted message; 409 when the target is closed', async () => {
+        const user = await createUser();
+        const src1 = await makeConversation(user, { status: 'closed' });
+        const open = await makeConversation(user);
+        const deleted = await Message.create({ conversation: src1._id, senderRole: 'support', senderUser: null, type: 'text', body: 'gone', status: 'sent', deletedForEveryone: true, deletedAt: new Date() });
+        const live = await supportMessage(src1, 'live');
+
+        const delRes = await request(app).post(fwdUrl(src1._id, deleted._id)).set('Cookie', cookieFor(user)).send({ toConversationId: open._id.toString() });
+        expect(delRes.status).toBe(400);
+
+        // forwarding into a closed target → 409 (forward is a send)
+        const closedTarget = await makeConversation(await createUser()); // different customer's, but we test our own closed
+        const myClosed = src1; // src1 is closed
+        const into = await request(app).post(fwdUrl(open._id, (await supportMessage(open, 'x'))._id)).set('Cookie', cookieFor(user)).send({ toConversationId: myClosed._id.toString() });
+        expect(into.status).toBe(409);
+        expect(closedTarget).toBeTruthy();
+        expect(live).toBeTruthy();
+    });
+});
+
+// ============================================================================
 // P2 — edit, delete-for-everyone, search
 // ============================================================================
 describe('P2 edit message', () => {

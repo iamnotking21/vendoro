@@ -246,7 +246,9 @@ const makeTempId = () => `temp-${Date.now()}-${(tempSeq += 1)}`;
 // image; any non-image → file.
 const deriveType = (attachments) => {
     if (!attachments.length) return 'text';
-    return attachments.every((a) => a.type === 'image') ? 'image' : 'file';
+    if (attachments.every((a) => a.type === 'image')) return 'image';
+    if (attachments.every((a) => a.type === 'video')) return 'video'; // P2-D
+    return 'file';
 };
 
 // `attachments` is an array of already-uploaded, serialized §P1-A.0 objects
@@ -473,6 +475,23 @@ export const deleteMessageForEveryone = (conversationId, messageId, scope = 'cus
     try {
         const { data } = await axios.delete(`${base(scope)}/conversations/${conversationId}/messages/${messageId}`);
         dispatch({ type: CHAT_LIVE_MESSAGE_UPDATE, payload: { message: data.message } });
+        return data.message;
+    } catch (error) {
+        dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });
+        throw error;
+    }
+};
+
+// --- P2-C forward a message to another of the SAME customer's conversations --
+// The forwarded copy lands in the target thread; the actor receives it via the live
+// `message` SSE frame (which bumps the list), so this dispatches nothing locally and just
+// returns the created message. Same-customer is enforced server-side (404 otherwise).
+export const forwardMessage = (conversationId, messageId, toConversationId, scope = 'customer') => async (dispatch) => {
+    try {
+        const { data } = await axios.post(
+            `${base(scope)}/conversations/${conversationId}/messages/${messageId}/forward`,
+            { toConversationId },
+        );
         return data.message;
     } catch (error) {
         dispatch({ type: CHAT_REPORT_FAIL, payload: errMsg(error) });

@@ -3,6 +3,8 @@ import ReplyIcon from '@mui/icons-material/Reply';
 import AddReactionOutlinedIcon from '@mui/icons-material/AddReactionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import ForwardOutlinedIcon from '@mui/icons-material/ForwardOutlined';
+import ShortcutIcon from '@mui/icons-material/Shortcut';
 import DoNotDisturbAltIcon from '@mui/icons-material/DoNotDisturbAlt';
 import DeliveryTicks from './DeliveryTicks';
 import MessageAttachments from './MessageAttachments';
@@ -19,11 +21,11 @@ import { fmtClock, replyQuoteText, replyQuoteAuthor, REACTION_EMOJIS, aggregateR
 // while the meta row (sender · time · ticks) is preserved.
 const MessageBubble = ({
     message, mine, peerLabel = 'Support', viewerRole,
-    onRetry, onDiscard, onReply, onReact, onEdit, onDelete, canModerate = false,
+    onRetry, onDiscard, onReply, onReact, onEdit, onDelete, onForward, canModerate = false,
 }) => {
     const {
         body, type, status, pending, failed, createdAt,
-        attachments, replyPreview, reactions, editedAt, deletedForEveryone,
+        attachments, replyPreview, reactions, editedAt, deletedForEveryone, forwarded,
     } = message;
     const [reactOpen, setReactOpen] = useState(false);
     const [editing, setEditing] = useState(false);
@@ -69,6 +71,8 @@ const MessageBubble = ({
     // viewer can moderate (admin). The server is the final authority on both.
     const canEdit = !!onEdit && mine && hasBody && !pending && !failed;
     const canDelete = !!onDelete && (mine || canModerate) && !pending && !failed;
+    // Forward any settled message (own or peer) into another of the customer's threads.
+    const canForward = !!onForward && !pending && !failed;
     const reactionChips = aggregateReactions(reactions, viewerRole);
 
     const react = (emoji) => {
@@ -88,6 +92,12 @@ const MessageBubble = ({
 
     return (
         <div className={`flex flex-col max-w-[82%] gap-1.5 ${mine ? 'self-end items-end' : 'self-start items-start'} group`}>
+            {forwarded && (
+                <span className="inline-flex items-center gap-1 text-[10px] italic text-ink-muted px-1">
+                    <ShortcutIcon sx={{ fontSize: 12 }} aria-hidden="true" />
+                    Forwarded
+                </span>
+            )}
             {hasReply && (
                 // Quoted preview of the message this one replies to (P1-C). A muted, left-bordered
                 // strip above the bubble; the snippet is derived from the denormalized replyPreview
@@ -206,6 +216,16 @@ const MessageBubble = ({
                         className="inline-flex items-center text-ink-muted hover:text-brand-600 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 rounded"
                     >
                         <EditOutlinedIcon sx={{ fontSize: 13 }} aria-hidden="true" />
+                    </button>
+                )}
+                {canForward && !editing && (
+                    <button
+                        type="button"
+                        onClick={() => onForward(message)}
+                        aria-label="Forward message"
+                        className="inline-flex items-center text-ink-muted hover:text-brand-600 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 rounded"
+                    >
+                        <ForwardOutlinedIcon sx={{ fontSize: 13 }} aria-hidden="true" />
                     </button>
                 )}
                 {canDelete && !editing && (

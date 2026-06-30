@@ -215,10 +215,10 @@ clean). Contracts updated: api §P1-B/C/D, schema §7. See the changelogs in the
 
 | Slice | Scope | Lead agents |
 |-------|-------|-------------|
-| **P2-A** Search within messages | dedicated Message text index / search service | search-engineer, database-architect |
-| **P2-B** Reactions / edit / delete-for-everyone | with **audit-retention guardrails** (tombstones, edit history) | backend-engineer, security-hardening-expert |
-| **P2-C** Forward messages | cross-conversation copy | backend-engineer |
-| **P2-D** Doc/PDF preview · image gallery · video sharing + player · camera | media render + heavier storage | ui-component-designer, backend-engineer |
+| **P2-A** Search within messages | ✅ shipped — Message `body` text index + in-conversation `$text` search |
+| **P2-B** Reactions / edit / delete-for-everyone | ✅ shipped — reactions; edit (15-min window); delete-for-everyone (tombstone, content retained) |
+| **P2-C** Forward messages | ✅ shipped — same-customer privacy guard; copies body + attachment snapshots |
+| **P2-D** Media | ✅ video sharing + player, image gallery (lightbox prev/next), camera capture. ⏸ PDF.js preview deferred (serve forces attachment-disposition; heavy dep) |
 | **P2-E** Link previews | self-hosted OG unfurl + **SSRF guard** + cache | backend-engineer, security-hardening-expert, caching-strategist |
 | **P2-F** Web Push (VAPID) · custom sounds · snooze · mention | self-hosted push, no third party | backend-engineer, integration-engineer, frontend-architect |
 | **P2-G** Agent assignment / routing + canned replies | per-agent `senderUser`, narrow `support:inbox`→`support:conversation:<id>` | database-architect, backend-engineer, auth-engineer, realtime-engineer |

@@ -24,6 +24,7 @@ import ConversationList from './ConversationList';
 import MessageThread from './MessageThread';
 import ChatComposer from './ChatComposer';
 import ThreadSearch from './ThreadSearch';
+import ForwardDialog from './ForwardDialog';
 import PresenceIndicator from './PresenceIndicator';
 import { conversationTitle, REPORT_REASONS, buildReplyPreview } from './chatUtils';
 import {
@@ -39,6 +40,7 @@ import {
     toggleReaction,
     editMessage,
     deleteMessageForEveryone,
+    forwardMessage,
     searchMessages,
     markRead,
     sendTyping,
@@ -101,6 +103,7 @@ const AdminChatInbox = () => {
     const [reportDetails, setReportDetails] = useState('');
     // P1-C quote-reply target (surface-local; cleared on send + thread switch — see below).
     const [replyingTo, setReplyingTo] = useState(null);
+    const [forwardMsg, setForwardMsg] = useState(null); // P2-C message being forwarded
 
     // Live SSE multiplex into the slice while this page is mounted.
     useChatStream();
@@ -161,7 +164,7 @@ const AdminChatInbox = () => {
     }, [activeId]);
 
     // Clear any active quote-reply when switching threads (P1-C, draft-scoped).
-    useEffect(() => { setReplyingTo(null); }, [activeId]);
+    useEffect(() => { setReplyingTo(null); setForwardMsg(null); }, [activeId]);
 
     // --- list fetch (mount + debounced search + status filter) --------------
     useEffect(() => {
@@ -352,6 +355,7 @@ const AdminChatInbox = () => {
                             onDiscard={(m) => dispatch(discardMessage(activeId, m.id))}
                             onReply={(m) => setReplyingTo(m)}
                             onReact={(m, emoji) => dispatch(toggleReaction(activeId, m.id, emoji, SCOPE)).catch(() => {})}
+                            onForward={(m) => setForwardMsg(m)}
                             onEdit={(m, body) => dispatch(editMessage(activeId, m.id, body, SCOPE)).catch(() => {})}
                             onDelete={(m) => {
                                 // eslint-disable-next-line no-alert
@@ -417,6 +421,23 @@ const AdminChatInbox = () => {
                     </button>
                 </DialogActions>
             </Dialog>
+
+            <ForwardDialog
+                open={!!forwardMsg}
+                // Same-customer guard mirrored on the client: only this customer's OTHER threads.
+                conversations={conversations.filter((c) => activeConversation
+                    && c.customer === activeConversation.customer
+                    && (c.id || c._id) !== activeId)}
+                scope={SCOPE}
+                onForward={(toId) => {
+                    if (forwardMsg) {
+                        dispatch(forwardMessage(activeId, forwardMsg.id, toId, SCOPE))
+                            .then(() => enqueueSnackbar('Message forwarded', { variant: 'success' }))
+                            .catch(() => {});
+                    }
+                }}
+                onClose={() => setForwardMsg(null)}
+            />
         </>
     );
 };

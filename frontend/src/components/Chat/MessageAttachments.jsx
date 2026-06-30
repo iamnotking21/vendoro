@@ -55,14 +55,32 @@ const FILE_TYPE_LABEL = {
 };
 
 const MessageAttachments = ({ attachments = [], mine = false, dimmed = false }) => {
-    const [lightbox, setLightbox] = useState(null); // the open image attachment or null
+    // Gallery index into the message's IMAGE attachments (null = lightbox closed). Lets the
+    // lightbox step prev/next across all images in this message (P2-D image gallery).
+    const [galleryIndex, setGalleryIndex] = useState(null);
 
     if (!Array.isArray(attachments) || attachments.length === 0) return null;
+
+    const images = attachments.filter((a) => a.type === 'image');
 
     return (
         <>
             <div className={`flex flex-col gap-1.5 ${dimmed ? 'opacity-80' : ''} ${mine ? 'items-end' : 'items-start'}`}>
                 {attachments.map((att) => {
+                    if (att.type === 'video') {
+                        // Inline player (P2-D). Same-origin url; the cookie rides automatically.
+                        // nosniff + the validated video/* content-type let the element stream it.
+                        return (
+                            <video
+                                key={att.id}
+                                src={att.url}
+                                controls
+                                preload="metadata"
+                                aria-label={`Video attachment ${att.filename || ''}`}
+                                className="block max-w-[16rem] sm:max-w-[18rem] max-h-[18rem] rounded-xl border border-surface-border bg-black"
+                            />
+                        );
+                    }
                     if (att.type === 'image') {
                         // Reserve intrinsic aspect when known (avoids layout shift).
                         const ratioStyle =
@@ -73,7 +91,7 @@ const MessageAttachments = ({ attachments = [], mine = false, dimmed = false }) 
                             <button
                                 key={att.id}
                                 type="button"
-                                onClick={() => setLightbox(att)}
+                                onClick={() => setGalleryIndex(images.indexOf(att))}
                                 aria-label={`Open image ${att.filename || ''} full size`}
                                 className="block max-w-[16rem] sm:max-w-[18rem] rounded-xl overflow-hidden border border-surface-border bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 hover:opacity-95 transition-opacity"
                             >
@@ -118,7 +136,15 @@ const MessageAttachments = ({ attachments = [], mine = false, dimmed = false }) 
                 })}
             </div>
 
-            <ImageLightbox open={!!lightbox} attachment={lightbox} onClose={() => setLightbox(null)} />
+            <ImageLightbox
+                open={galleryIndex !== null}
+                attachment={galleryIndex !== null ? images[galleryIndex] : null}
+                onClose={() => setGalleryIndex(null)}
+                hasPrev={galleryIndex !== null && galleryIndex > 0}
+                hasNext={galleryIndex !== null && galleryIndex < images.length - 1}
+                onPrev={() => setGalleryIndex((i) => Math.max(0, i - 1))}
+                onNext={() => setGalleryIndex((i) => Math.min(images.length - 1, i + 1))}
+            />
         </>
     );
 };

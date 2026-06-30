@@ -272,9 +272,12 @@ async function resolveSendPayload(req, senderRole) {
         docs.push(att);
     }
 
-    // Server-DERIVED message type (api §P1-A.3 #4): all-image -> 'image', any non-image
-    // (or mixed) -> 'file'. The client-sent `type` is ignored in favor of this.
-    const type = docs.every((d) => d.type === 'image') ? 'image' : 'file';
+    // Server-DERIVED message type (api §P1-A.3 #4): all-image -> 'image', all-video ->
+    // 'video' (P2-D), anything mixed/other -> 'file'. The client-sent `type` is ignored.
+    // eslint-disable-next-line no-nested-ternary
+    const type = docs.every((d) => d.type === 'image') ? 'image'
+        : docs.every((d) => d.type === 'video') ? 'video'
+            : 'file';
     return { body, type, attachmentDocs: docs, replyToId };
 }
 
@@ -473,6 +476,77 @@ async function searchEndpoint(req, res, next, { scopeAdmin }) {
     }).sort({ _id: -1 }).limit(limit);
 
     res.status(200).json({ success: true, count: rows.length, messages: rows.map((m) => m.serialize()) });
+}
+
+// P2-C — FORWARD a message's content (body + attachment snapshots) into a TARGET
+// conversation as a new message flagged `forwarded`. PRIVACY GUARD: source and target must
+// belong to the SAME customer (customer: both are theirs; admin: target.customer ===
+// source.customer) — this is what makes cross-thread forwarding safe in a 1:1 support model
+// (forward from an old/closed thread into the current one) without leaking one customer's
+// content to another. The attachment SNAPSHOTS are copied but the ChatAttachment stays bound
+// to its ORIGINAL message/conversation; since the same customer owns that conversation, the
+// serve IDOR gate (rule 3 / rule 2) still authorizes the forwarded view.
+async function forwardEndpoint(req, res, next, { scopeAdmin }) {
+    const toId = str(req.body.toConversationId);
+    if (!mongoose.isValidObjectId(toId)) {
+        return next(new ErrorHandler('Invalid toConversationId', 400));
+    }
+    const { error, conversation: source, message } = await loadConversationMessage(req, scopeAdmin);
+    if (error) return next(error);
+    if (message.deletedForEveryone) {
+        return next(new ErrorHandler('This message cannot be forwarded', 400));
+    }
+    const hasAttachments = message.attachments && message.attachments.length > 0;
+    if (!message.body && !hasAttachments) {
+        return next(new ErrorHandler('Nothing to forward', 400));
+    }
+
+    // Resolve the target with the same-customer guard (no-leak 404 on a mismatch).
+    let target;
+    if (scopeAdmin) {
+        target = await Conversation.findById(toId);
+        if (!target || target.customer.toString() !== source.customer.toString()) {
+            return next(new ErrorHandler('Conversation not found', 404));
+        }
+    } else {
+        target = await Conversation.findOne({ _id: toId, customer: req.user._id });
+        if (!target) return next(new ErrorHandler('Conversation not found', 404));
+    }
+
+    // The forward is a SEND into the target, so it honors the same target preconditions.
+    if (!scopeAdmin && target.blocked === true) {
+        return next(new ErrorHandler('This conversation has been blocked', 403));
+    }
+    if (target.status === 'closed') {
+        return next(new ErrorHandler('This conversation is closed', 409));
+    }
+
+    const senderRole = scopeAdmin ? 'support' : 'customer';
+    const senderUser = scopeAdmin ? null : req.user._id;
+    const fwd = await Message.create({
+        conversation: target._id,
+        senderRole,
+        senderUser,
+        type: message.type,
+        body: message.body,
+        status: 'sent',
+        attachments: (message.attachments || []).map((a) => ({
+            attachment: a.attachment,
+            type: a.type,
+            filename: a.filename,
+            mimeType: a.mimeType,
+            size: a.size,
+            width: a.width != null ? a.width : null,
+            height: a.height != null ? a.height : null,
+        })),
+        forwarded: true,
+    });
+
+    const otherRole = senderRole === 'customer' ? 'support' : 'customer';
+    await applySendToConversation(target, otherRole, fwd);
+    publishMessage(target, fwd);
+    await notifyOnNewMessage(target, fwd);
+    res.status(201).json({ success: true, message: fwd.serialize() });
 }
 
 // Validate the report body shared by §3.8 / §4.8. Returns { reason, details } or throws.
@@ -853,6 +927,8 @@ exports.editMessage = asyncErrorHandler((req, res, next) => editEndpoint(req, re
 exports.deleteMessage = asyncErrorHandler((req, res, next) => deleteMessageEndpoint(req, res, next, { scopeAdmin: false }));
 // GET /api/v1/chat/conversations/:id/messages/search?q= — search messages. P2-A
 exports.searchMessages = asyncErrorHandler((req, res, next) => searchEndpoint(req, res, next, { scopeAdmin: false }));
+// POST /api/v1/chat/conversations/:id/messages/:messageId/forward — forward to another thread. P2-C
+exports.forwardMessage = asyncErrorHandler((req, res, next) => forwardEndpoint(req, res, next, { scopeAdmin: false }));
 
 // PATCH /api/v1/chat/conversations/:id/state — per-user pin / archive / mute (P1-D).
 // Owner-scoped (404 no-leak). Each flag is applied atomically to the viewer's slot:
@@ -971,7 +1047,9 @@ exports.serveAttachment = asyncErrorHandler(async (req, res, next) => {
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.setHeader(
         'Content-Disposition',
-        attachment.type === 'image'
+        // image + video render inline (the <img>/<video> element streams them); every
+        // other file class is forced to download (nosniff + attachment) — the XSS guard.
+        attachment.type === 'image' || attachment.type === 'video'
             ? 'inline'
             : `attachment; filename="${attachment.filename}"`,
     );
@@ -1147,6 +1225,8 @@ exports.adminEditMessage = asyncErrorHandler((req, res, next) => editEndpoint(re
 exports.adminDeleteMessage = asyncErrorHandler((req, res, next) => deleteMessageEndpoint(req, res, next, { scopeAdmin: true }));
 // GET /api/v1/admin/chat/conversations/:id/messages/search?q= — search any thread. P2-A
 exports.adminSearchMessages = asyncErrorHandler((req, res, next) => searchEndpoint(req, res, next, { scopeAdmin: true }));
+// POST /api/v1/admin/chat/conversations/:id/messages/:messageId/forward — forward within a customer's threads. P2-C
+exports.adminForwardMessage = asyncErrorHandler((req, res, next) => forwardEndpoint(req, res, next, { scopeAdmin: true }));
 
 // POST /api/v1/admin/chat/attachments — support (admin) uploads one attachment. §P1-A.1
 exports.adminUploadAttachment = asyncErrorHandler(async (req, res, next) => {
