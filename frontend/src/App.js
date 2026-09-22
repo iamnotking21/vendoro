@@ -59,6 +59,8 @@ const ContentPage = lazy(() => import('./components/Pages/ContentPage'));
 const Sitemap = lazy(() => import('./components/Pages/Sitemap'));
 const SupportTickets = lazy(() => import('./components/Admin/SupportTickets'));
 const SupportTicketDetails = lazy(() => import('./components/Admin/SupportTicketDetails'));
+const CustomerChat = lazy(() => import('./components/Chat/CustomerChat'));
+const AdminChatInbox = lazy(() => import('./components/Chat/AdminChatInbox'));
 
 function App() {
 
@@ -330,6 +332,13 @@ function App() {
           </ProtectedRoute>
         } ></Route>
 
+        {/* F9 customer live-chat surface (real-time, scope='customer') */}
+        <Route path="/chat" element={
+          <ProtectedRoute>
+            <CustomerChat />
+          </ProtectedRoute>
+        } ></Route>
+
         {/* public help & informational pages (former dead footer links) */}
         <Route path="/help-center" element={<HelpCenter />} />
         <Route path="/pages/:slug" element={<ContentPage />} />
@@ -348,6 +357,16 @@ function App() {
           <ProtectedRoute isAdmin={true}>
             <Dashboard activeTab={6}>
               <SupportTicketDetails />
+            </Dashboard>
+          </ProtectedRoute>
+        } ></Route>
+
+        {/* F9 admin live-chat inbox (real-time, scope='admin') — the functional
+            replacement for the old non-working admin "MyChat" entry. */}
+        <Route path="/admin/chat" element={
+          <ProtectedRoute isAdmin={true}>
+            <Dashboard activeTab={7}>
+              <AdminChatInbox />
             </Dashboard>
           </ProtectedRoute>
         } ></Route>

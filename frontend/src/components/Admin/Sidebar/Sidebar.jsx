@@ -6,6 +6,7 @@ import InventoryIcon from '@mui/icons-material/Inventory';
 import GroupIcon from '@mui/icons-material/Group';
 import ReviewsIcon from '@mui/icons-material/Reviews';
 import SupportAgentIcon from '@mui/icons-material/SupportAgent';
+import ForumIcon from '@mui/icons-material/Forum';
 import AddBoxIcon from '@mui/icons-material/AddBox';
 import LogoutIcon from '@mui/icons-material/Logout';
 import AccountBoxIcon from '@mui/icons-material/AccountBox';
@@ -51,6 +52,13 @@ const navMenu = [
         icon: <SupportAgentIcon />,
         label: "Support",
         ref: "/admin/support",
+    },
+    {
+        // F9 real-time live chat — index 7; matches <Dashboard activeTab={7}> on
+        // the /admin/chat route. The functional replacement for the dead "MyChat".
+        icon: <ForumIcon />,
+        label: "Live Chat",
+        ref: "/admin/chat",
     },
     {
         icon: <AccountBoxIcon />,

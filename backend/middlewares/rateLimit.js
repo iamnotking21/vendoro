@@ -106,6 +106,73 @@ const giftCardRedeemLimiter = makeLimiter({
     message: 'Too many gift card attempts, please try again later.',
 });
 
+// F9 chat — per-action backstops on top of the global limiter (api §6). The send
+// limiter caps message-send (customer §3.5 + admin §4.4); the typing limiter caps the
+// typing ping (§3.7 + §4.6), which bypasses persistence and so needs the same flood
+// protection as send (realtime R9). The fine-grained per-(user,conversation) typing
+// COLLAPSE (~1 publish / 2-3s) is a separate WAVE 2 throttle owned by realtime-engineer;
+// these are the IP/global 429 backstops.
+const chatSendLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_SEND_MAX, 30),
+    prefix: 'rl:chatsend:',
+    message: 'You are sending messages too fast, please slow down.',
+});
+
+const chatTypingLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_TYPING_MAX, 60),
+    prefix: 'rl:chattyping:',
+    message: 'Too many typing updates, please slow down.',
+});
+
+// Trust & safety REPORT backstop (customer §3.8 + admin §4.8). Reporting is a rare,
+// deliberate action, so this is a low-max abuse cap that stops a single client stacking
+// duplicate ChatReport rows (review-queue noise / storage growth) far below the global
+// 600/15min. The frozen api contract (§3.8) keeps duplicate reports PERMITTED as audit
+// records and defers dedupe to Phase 2, so we throttle rather than dedupe — the success
+// path and response shape (201 `{success}`) are unchanged.
+const chatReportLimiter = makeLimiter({
+    windowMs: minutes(15),
+    max: int(process.env.RATE_LIMIT_CHAT_REPORT_MAX, 10),
+    prefix: 'rl:chatreport:',
+    message: 'Too many reports submitted, please try again later.',
+});
+
+// F9 P1-A ATTACHMENT UPLOAD backstop (customer §P1-A.1 + admin §P1-A.1). Uploads are
+// heavier than sends (GridFS write + magic-byte sniff + optional image probe), so the
+// per-action cap (20/min) sits BELOW chatSendLimiter (30). Same store/skip/envelope as
+// every other limiter; DISABLE_RATE_LIMIT skips it in tests.
+const chatUploadLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_UPLOAD_MAX, 20),
+    prefix: 'rl:chatupload:',
+    message: 'You are uploading too fast, please slow down.',
+});
+
+// F9 P1-A ATTACHMENT SERVE backstop (customer + admin §P1-A.6). The serve endpoint is a
+// cheap cookie-gated GridFS read, but each bound image renders via its own
+// /chat/attachments/:id request, so a thread with many images legitimately fans out — the
+// cap is therefore HIGHER than send/upload (120/min) to never throttle normal rendering
+// while still capping an id-iterating hotlink storm well below what the global 600/15min
+// alone permits. Closes audit F3 (was: serve relied on the global limiter only).
+const chatAttachmentServeLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_SERVE_MAX, 120),
+    prefix: 'rl:chatserve:',
+    message: 'Too many attachment requests, please slow down.',
+});
+
+// F9 P3 LINK PREVIEW backstop. This endpoint makes a SERVER-SIDE fetch to a user-supplied URL
+// (SSRF-guarded in utils/linkPreview.js), so it is abuse-prone (fan-out, scanning attempts);
+// a tight per-action cap on top of the SSRF guard limits the blast radius.
+const chatLinkPreviewLimiter = makeLimiter({
+    windowMs: minutes(1),
+    max: int(process.env.RATE_LIMIT_CHAT_LINKPREVIEW_MAX, 30),
+    prefix: 'rl:chatlinkprev:',
+    message: 'Too many link previews, please slow down.',
+});
+
 module.exports = {
     makeLimiter,
     globalLimiter,
@@ -117,4 +184,10 @@ module.exports = {
     paymentLimiter,
     orderLimiter,
     giftCardRedeemLimiter,
+    chatSendLimiter,
+    chatTypingLimiter,
+    chatReportLimiter,
+    chatUploadLimiter,
+    chatAttachmentServeLimiter,
+    chatLinkPreviewLimiter,
 };

@@ -1,8 +1,10 @@
 // One-off dev seeder: creates an admin account and a sample product catalog so the
 // app is usable locally with a fresh database. Safe to re-run — it upserts the admin
 // and replaces the product collection. Run from the project root:  node backend/seeder.js
+// Load & validate environment FIRST (absolute path, cwd-independent) before any
+// model is required. Replaces the previous relative-path dotenv call.
+require('./config/env');
 const mongoose = require('mongoose');
-require('dotenv').config({ path: 'backend/config/config.env' });
 const Product = require('./models/productModel');
 const User = require('./models/userModel');
 

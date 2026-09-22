@@ -4,12 +4,19 @@ const Notification = require('../models/notificationModel');
 const ErrorHandler = require('../utils/errorHandler');
 const { subscribeOrderUpdate, subscribeAdminOrderEvents } = require('../realtime/orderEvents');
 const { subscribeUserNotifications } = require('../realtime/notificationEvents');
+const { subscribe } = require('../realtime/bus');
+const presenceTracker = require('../realtime/presenceTracker');
 
 // Cap concurrent streams per user so a single client can't open unbounded
 // long-lived connections (each holds a socket + listener + heartbeat timer).
 const MAX_STREAMS_PER_USER = 5;
 const HEARTBEAT_MS = 25000;
+// Presence freshness refresh — comfortably inside presenceTracker's TTL (≈60s) so a live
+// connection never goes stale, but frequent enough that a dead one expires promptly.
+const PRESENCE_HEARTBEAT_MS = 20000;
 const activeStreams = new Map(); // userId -> open stream count
+let connSeq = 0;
+const nextConnId = (userId) => `${userId}:${Date.now()}:${(connSeq += 1)}`;
 
 // Shared SSE plumbing: set headers, return a send() fn and a per-user-capped
 // teardown. Returns null (after sending a 429 via next) if the user is over cap.
@@ -120,7 +127,7 @@ exports.streamAdminOrders = asyncErrorHandler(async (req, res, next) => {
     });
 });
 
-// Live in-app notifications via Server-Sent Events.
+// Live in-app notifications + F9 live chat via Server-Sent Events.
 // GET /api/v1/notifications/stream  (behind isAuthenticatedUser)
 //
 // Lives HERE (not notificationController) on purpose: it reuses the private
@@ -129,9 +136,16 @@ exports.streamAdminOrders = asyncErrorHandler(async (req, res, next) => {
 // user can't hold 5 order streams PLUS 5 notification streams. Self-scoped: it
 // subscribes only to the caller's own `user:<id>` channel, so there is no :id and
 // no cross-user access surface; ownership is implicit in the channel key.
+//
+// F9 (realtime contract §6): this ONE stream now also carries the live chat surface.
+// It multiplexes the existing per-user frames (notification/unread/chat) with the four
+// new chat frames (message/receipt/typing/presence) on the SAME EventSource — no new
+// transport, no WebSocket. Support/admin streams ALSO bind the shared Support channels;
+// presence is tracked off this stream's connect/disconnect (presenceTracker, §5).
 exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
 
     const userId = req.user._id.toString();
+    const isSupport = req.user.role === 'admin'; // shared-Support identity predicate (api §1 / realtime R1)
 
     // Read the snapshot BEFORE opening the stream. openStream() writes the SSE
     // headers and increments the shared per-user counter; if the count threw
@@ -144,26 +158,76 @@ exports.streamNotifications = asyncErrorHandler(async (req, res, next) => {
     if (!stream) return; // over the SHARED per-user cap; 429 already sent
 
     // Snapshot on connect so a client reconnecting after a missed push self-heals.
-    stream.send('ready', { ts: Date.now(), unreadCount });
+    // A CUSTOMER additionally learns the shared-Support presence immediately, so the
+    // "Support online" signal survives a reconnect without waiting for a transition
+    // (realtime §5; the frontend reads `ready`.supportOnline). The agent snapshot is
+    // unchanged — each conversation's customer presence rides the inbox REST response,
+    // keeping this snapshot O(1).
+    const ready = { ts: Date.now(), unreadCount };
+    if (!isSupport) ready.supportOnline = await presenceTracker.isSupportOnline();
+    stream.send('ready', ready);
 
-    // Live push: dispatch each `{ event, data }` frame on the user's channel onto
-    // the matching named SSE event. `notification` carries the full serialized row;
-    // `unread` carries the absolute count.
-    const unsubscribe = subscribeUserNotifications(userId, (frame) => {
+    // Presence (realtime §5): this open chat stream makes the user reachable. Tracked
+    // here (not in openStream) so presence stays chat-scoped and off the shared
+    // order/admin streams. Called AFTER the `ready` send so the connecting client's
+    // own snapshot isn't racing its own transition frame. Each connection has its own
+    // connId so the heartbeat-TTL tracker can expire a dead one independently.
+    const connId = nextConnId(userId);
+    await presenceTracker.onConnect(userId, req.user.role, connId);
+    // Refresh this connection's presence freshness on an interval (heartbeat-TTL): a
+    // crashed instance stops refreshing and its presence expires instead of leaking.
+    const presenceHeartbeat = setInterval(
+        () => presenceTracker.heartbeat(userId, req.user.role, connId),
+        PRESENCE_HEARTBEAT_MS,
+    );
+
+    // One handler maps each {event,data} bus frame onto the matching named SSE event.
+    // The bus `data` is ALREADY the byte-identical serialized shape (chatEvents.js /
+    // presenceTracker.js), so this is a pure passthrough — no reshaping (one-serialize
+    // discipline). Reused VERBATIM across every channel this connection binds, so
+    // support-inbox frames map onto the SAME named events with no duplicate logic.
+    const onFrame = (frame) => {
         if (!frame || typeof frame !== 'object') return;
-        if (frame.event === 'unread') {
-            stream.send('unread', frame.data);
-        } else if (frame.event === 'notification') {
-            stream.send('notification', frame.data);
-        } else if (frame.event === 'chat') {
-            // My Chats live update — a support reply / status change on one of the
-            // caller's own tickets (same per-user channel, see supportEvents.js).
-            stream.send('chat', frame.data);
-        }
-    });
+        if (frame.event === 'unread') stream.send('unread', frame.data);
+        else if (frame.event === 'notification') stream.send('notification', frame.data);
+        else if (frame.event === 'chat') stream.send('chat', frame.data); // legacy My Chats (SupportTicket)
+        else if (frame.event === 'message') stream.send('message', frame.data);   // F9
+        else if (frame.event === 'message_update') stream.send('message_update', frame.data); // F9 P2 (reactions/edit/delete)
+        else if (frame.event === 'receipt') stream.send('receipt', frame.data);   // F9
+        else if (frame.event === 'typing') stream.send('typing', frame.data);     // F9
+        else if (frame.event === 'presence') stream.send('presence', frame.data); // F9
+    };
+
+    // CHANNEL SUBSCRIPTIONS + AUTHZ (realtime R1 — this is the authz boundary).
+    // Own user channel: subscribeUserNotifications keys off req.user._id and there is
+    // NO :id param, so a connection can ONLY ever bind to its OWN `user:<id>` channel —
+    // cross-user subscription is structurally impossible (no id to tamper with).
+    const unsubscribers = [subscribeUserNotifications(userId, onFrame)];
+
+    if (isSupport) {
+        // HARD authz boundary: ONLY role==='admin' may join `support:inbox`. It
+        // multiplexes EVERY customer's messages/typing/receipts, so a non-admin
+        // joining it would read other tenants' private threads (R1/R9). Agents also
+        // bind `presence:support` to mirror the shared-Support aggregate state.
+        unsubscribers.push(subscribe('support:inbox', onFrame));
+        unsubscribers.push(subscribe('presence:support', onFrame));
+    } else {
+        // Customers bind the LOW-SENSITIVITY support-aggregate presence channel so
+        // they receive LIVE "Support online/offline" transitions (the `ready` snapshot
+        // only covers the connect instant). It carries the {userId:null} aggregate
+        // boolean ONLY — never another tenant's message/typing/receipt data — so it is
+        // safe to fan to every customer (realtime §1 topology: customers subscribe here).
+        unsubscribers.push(subscribe('presence:support', onFrame));
+    }
 
     req.on('close', () => {
-        stream.onClose(unsubscribe);
+        // Tear down: stop the heartbeat + decrement the shared budget, unsubscribe
+        // EVERY channel this connection bound, and fire the presence disconnect (which
+        // publishes offline/last-seen on the last stream close).
+        stream.onClose(() => unsubscribers.forEach((fn) => fn()));
+        clearInterval(presenceHeartbeat);
+        // best-effort, fire-and-forget on teardown (internally swallows store errors).
+        presenceTracker.onDisconnect(userId, req.user.role, connId);
         res.end();
     });
 });
